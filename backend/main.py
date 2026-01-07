@@ -1,18 +1,20 @@
-
+from dotenv import load_dotenv
+load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 import os
-from dotenv import load_dotenv
+
 import io
 import json
 import requests
 import PyPDF2
 from docx import Document
 
-load_dotenv()
+# from api.email import router as email_router
+from routes.email_router import router as email_router
 
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -33,6 +35,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(email_router)
 
 # ==================== MODELS ====================
 

@@ -2,7 +2,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Search, Plus, Mail, Send, TrendingUp, Clock, FileText, Eye, Filter, Sparkles, Users, CheckCircle, AlertCircle, RefreshCw } from 'lucide-react'
+import { Search, Plus, Mail, Send, TrendingUp, Clock, FileText, Eye, Filter, Sparkles, Users, CheckCircle, AlertCircle, RefreshCw, PenBoxIcon } from 'lucide-react'
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,11 +17,13 @@ import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { supabase } from "@/lib/supabaseClient"
+import { LockedTemplateEditor } from "@/components/email-manage/LockedTemplateEditor"
 
 interface EmailCategory {
   id: string
@@ -108,6 +110,12 @@ export function EmailManagementPage() {
     template_id: ''
   })
 
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [editingTemplate, setEditingTemplate] = useState<EmailTemplate | null>(null)
+
+  const [subject, setSubject] = useState("")
+  const [body, setBody] = useState("")
+
   useEffect(() => {
     fetchData()
     checkApiKeyStatus()
@@ -153,7 +161,7 @@ export function EmailManagementPage() {
           .order('updated_at', { ascending: false })
           .limit(1)
           .single()
-        
+
         if (error) {
           console.error('Lỗi khi đọc email settings:', error)
         } else if (data) {
@@ -185,6 +193,64 @@ export function EmailManagementPage() {
     } finally {
       setIsRefreshingApiKey(false)
     }
+  }
+
+  // function htmlToEditableText(html: string) {
+  //   return html
+  //     .replace(/<br\s*\/?>/gi, "\n")
+  //     .replace(/<\/p>/gi, "\n\n")
+  //     .replace(/<[^>]+>/g, "")
+  //     .trim()
+  // }
+
+  const handleEditTemplate = (template: EmailTemplate) => {
+    setEditingTemplate(template)
+    setSubject(template.subject)
+    setBody(template.body)
+    // setBody(htmlToEditableText(template.body))
+    setIsEditDialogOpen(true)
+  }
+
+  const extractVariablesFromBody = (content: string): string[] => {
+    const regex = /{{\s*([\w]+)\s*}}/g
+    const vars: string[] = []
+    let match
+    while ((match = regex.exec(content)) !== null) {
+      vars.push(match[1])
+    }
+    return vars
+  }
+
+  const handleSaveTemplate = async () => {
+    if (!editingTemplate) return
+
+    const requiredVars = Object.keys(editingTemplate.variables || {})
+    const usedVars = extractVariablesFromBody(body)
+
+    const missingVars = requiredVars.filter(v => !usedVars.includes(v))
+
+    if (missingVars.length > 0) {
+      alert(`Thiếu biến bắt buộc: ${missingVars.map(v => `{{${v}}}`).join(", ")}`)
+      return
+    }
+
+    const { error } = await supabase
+      .from("cv_email_templates")
+      .update({
+        subject,
+        body,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", editingTemplate.id)
+
+    if (error) {
+      alert("Lỗi khi lưu template")
+      return
+    }
+
+    setIsEditDialogOpen(false)
+    setEditingTemplate(null)
+    fetchTemplates()
   }
 
   const forceRefreshApiKey = async () => {
@@ -343,7 +409,7 @@ export function EmailManagementPage() {
   }
 
   // helper: resolve recipient(s) - input could be emails list or candidate id(s)
-  const resolveRecipients = async (candidateField: string) : Promise<string[] | null> => {
+  const resolveRecipients = async (candidateField: string): Promise<string[] | null> => {
     if (!candidateField) return null
     const parts = candidateField.split(',').map(p => p.trim()).filter(Boolean)
     // if looks like email (contains @) treat as emails
@@ -735,11 +801,10 @@ export function EmailManagementPage() {
       {/* Tabs */}
       <div className="flex items-center gap-6 border-b">
         <button
-          className={`pb-3 px-1 text-sm font-medium transition-colors relative ${
-            currentTab === 'templates'
-              ? 'text-blue-600'
-              : 'text-gray-600 hover:text-gray-900'
-          }`}
+          className={`pb-3 px-1 text-sm font-medium transition-colors relative ${currentTab === 'templates'
+            ? 'text-blue-600'
+            : 'text-gray-600 hover:text-gray-900'
+            }`}
           onClick={() => setCurrentTab('templates')}
         >
           Templates ( {filteredTemplates.length} )
@@ -748,11 +813,10 @@ export function EmailManagementPage() {
           )}
         </button>
         <button
-          className={`pb-3 px-1 text-sm font-medium transition-colors relative ${
-            currentTab === 'history'
-              ? 'text-blue-600'
-              : 'text-gray-600 hover:text-gray-900'
-          }`}
+          className={`pb-3 px-1 text-sm font-medium transition-colors relative ${currentTab === 'history'
+            ? 'text-blue-600'
+            : 'text-gray-600 hover:text-gray-900'
+            }`}
           onClick={() => setCurrentTab('history')}
         >
           History
@@ -761,11 +825,10 @@ export function EmailManagementPage() {
           )}
         </button>
         <button
-          className={`pb-3 px-1 text-sm font-medium transition-colors relative ${
-            currentTab === 'statistical'
-              ? 'text-blue-600'
-              : 'text-gray-600 hover:text-gray-900'
-          }`}
+          className={`pb-3 px-1 text-sm font-medium transition-colors relative ${currentTab === 'statistical'
+            ? 'text-blue-600'
+            : 'text-gray-600 hover:text-gray-900'
+            }`}
           onClick={() => setCurrentTab('statistical')}
         >
           Statistical
@@ -856,13 +919,23 @@ export function EmailManagementPage() {
                       <span>Đã dùng {template.usage_count || 0} lần</span>
                     </div>
 
-                    <Button
-                      className="w-full bg-blue-600 hover:bg-blue-700 text-white"
-                      onClick={() => handleUseTemplate(template)}
-                    >
-                      <Send className="mr-2 h-4 w-4" />
-                      Sử dụng Template
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        className="bg-blue-600 hover:bg-blue-700 text-white"
+                        onClick={() => handleUseTemplate(template)}
+                      >
+                        <Send className="mr-2 h-4 w-4" />
+                        Sử dụng Template
+                      </Button>
+
+                      <Button
+                        className="bg-blue-600 hover:bg-blue-700 text-white"
+                        onClick={() => handleEditTemplate(template)}
+                      >
+                        <PenBoxIcon className="mr-2 h-4 w-4" />
+                        Chỉnh sửa Template
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               ))}
@@ -1179,9 +1252,10 @@ export function EmailManagementPage() {
 
               <div>
                 <label className="text-sm font-medium text-gray-500">Nội dung</label>
-                <div className="mt-1 p-4 bg-gray-50 rounded-lg whitespace-pre-wrap font-mono text-sm">
-                  {viewTemplate.body}
-                </div>
+                <div
+                  className="mt-3 p-6 bg-white border rounded-xl shadow-sm text-sm"
+                  dangerouslySetInnerHTML={{ __html: viewTemplate.body }}
+                />
               </div>
 
               <div>
@@ -1282,6 +1356,70 @@ export function EmailManagementPage() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>✏️ Chỉnh sửa Email Template</DialogTitle>
+          </DialogHeader>
+
+          {editingTemplate && (
+            <div className="space-y-4">
+
+              <div>
+                <label className="text-sm font-medium">Tên template</label>
+                <Input value={editingTemplate.name} disabled />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium">Tiêu đề email</label>
+                <Input
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  placeholder="Nhập tiêu đề email"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">
+                  Biến sử dụng trong template (không thể chỉnh sửa)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {Object.keys(editingTemplate.variables || {}).map((key) => (
+                    <span
+                      key={key}
+                      className="px-2 py-1 text-xs rounded bg-gray-100 border text-gray-700"
+                    >
+                      {'{{' + key + '}}'}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="text-sm font-medium">Nội dung email</label>
+
+                <LockedTemplateEditor
+                  value={body}
+                  onChange={setBody}
+                />
+
+                <p className="text-xs text-gray-500 mt-2">
+                  ⚠️ Không xóa hoặc đổi tên các biến <code>{'{{'}<span>variable</span>{'}}'}</code>
+                </p>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="mt-6">
+            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+              Hủy
+            </Button>
+            <Button onClick={handleSaveTemplate}>
+              Lưu thay đổi
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -1,6 +1,6 @@
 "use client"
-import { useState, useEffect } from "react"
-import { Search, Plus, Eye, Edit, Trash2, Users, UserCheck, TrendingUp, Filter, Download, FileText, Brain, X, AlertTriangle, CheckCircle2, Info, MoreHorizontal } from 'lucide-react'
+import { useState, useEffect, useMemo } from "react"
+import { Search, Plus, Eye, Edit, Trash2, Users, UserCheck, TrendingUp, Filter, Download, FileText, Brain, X, AlertTriangle, CheckCircle2, Info, MoreHorizontal, Loader2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { saveCandidateSkills, getCandidateSkills, type Skill } from "@/utils/skillsHelper"
@@ -11,9 +11,9 @@ import { Input } from "@/components/ui/input"
 import { ActivityLogger } from '@/lib/activityLogger';
 
 // Checkbox component inline definition (nếu chưa có trong project)
-const Checkbox = ({ id, checked, onCheckedChange, className }: { 
-  id?: string; 
-  checked: boolean; 
+const Checkbox = ({ id, checked, onCheckedChange, className }: {
+  id?: string;
+  checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   className?: string;
 }) => (
@@ -69,6 +69,13 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { supabase } from "@/lib/supabaseClient"
 import { parseCV, validateCVFile, type ParsedCV } from "@/utils/cvParser"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useAuth } from "@/contexts/AuthContext"
+import { Navigate, useSearchParams } from "react-router-dom"
+import { useCandidates } from "@/hooks/useCandidates"
+import Pagination from "@/components/ui/pagination"
+import { formatDateTimeVN } from "@/utils/date"
+import { getRoleInfo } from "@/utils/role"
 
 const getStatusBadge = (status: string) => {
   if (status === "Mới") return <Badge variant="outline" className="text-blue-600 border-blue-600 bg-blue-50">Mới</Badge>
@@ -87,6 +94,7 @@ interface Candidate {
   phone_number?: string;
   status: string;
   source: string;
+  source_id: string;
   address?: string;
   university?: string;
   experience?: string;
@@ -94,12 +102,31 @@ interface Candidate {
   cv_url?: string;
   cv_file_name?: string;
   cv_parsed_data?: any;
+  cv_candidate_jobs?: any;
   mandatory_requirements_met?: boolean;
   mandatory_requirements_notes?: string;
+  cv_sources?: {
+    id: string;
+    code: string;
+    channel: string;
+  } | null;
   cv_jobs: {
     title: string;
     level: string;
   } | null;
+  updated_by_profile?: {
+    id: string;
+    full_name: string;
+    email: string;
+    role: string;
+  } | null;
+  created_by_profile?: {
+    id: string;
+    full_name: string;
+    email: string;
+    role: string;
+  } | null;
+  updated_at?: string;
   cv_candidate_skills?: {
     cv_skills: {
       id: string;
@@ -124,61 +151,153 @@ interface Job {
 }
 
 export function CandidatesPage() {
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const { candidates, setCandidates, loading, page, setPage, total, pageSize, fetchCandidates } = useCandidates(10);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [currentTab, setCurrentTab] = useState<'basic' | 'cv' | 'requirements'>('basic');
   const [isSaving, setIsSaving] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [parsedData, setParsedData] = useState<ParsedCV | null>(null);
-  
+
   const [viewCandidate, setViewCandidate] = useState<Candidate | null>(null);
   const [editCandidate, setEditCandidate] = useState<Candidate | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<Candidate | null>(null);
   const [viewCVCandidate, setViewCVCandidate] = useState<Candidate | null>(null);
   const [analyzeCVCandidate, setAnalyzeCVCandidate] = useState<Candidate | null>(null);
-  
+
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchInput, setSearchInput] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterPosition, setFilterPosition] = useState<string>('all');
   const [filterLevel, setFilterLevel] = useState<string>('all');
   const [filterSource, setFilterSource] = useState<string>('all');
-  
+
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [tempFilterStatus, setTempFilterStatus] = useState<string>('all');
   const [tempFilterPosition, setTempFilterPosition] = useState<string>('all');
   const [tempFilterLevel, setTempFilterLevel] = useState<string>('all');
   const [tempFilterSource, setTempFilterSource] = useState<string>('all');
-  
+
   const [isLoadingView, setIsLoadingView] = useState(false);
   const [isLoadingEdit, setIsLoadingEdit] = useState(false);
   const [isLoadingCV, setIsLoadingCV] = useState(false);
   const [isLoadingAnalyze, setIsLoadingAnalyze] = useState(false);
-  
+
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [mandatoryRequirementsMet, setMandatoryRequirementsMet] = useState(false);
   const [mandatoryRequirementsNotes, setMandatoryRequirementsNotes] = useState('');
   const [showRequirementsWarning, setShowRequirementsWarning] = useState(false);
-  
+
+  const { user, profile, loading: authLoading } = useAuth()
+  const [searchParams] = useSearchParams();
+  const [sources, setSources] = useState<{ id: string; code: string; channel: string }[]>([]);
+
+  const [appliedFilters, setAppliedFilters] = useState({
+    status: 'all',
+    position: 'all',
+    level: 'all',
+    source: 'all',
+  });
+
+  const [activeFilterCount, setActiveFilterCount] = useState(0);
+  const [hasSearched, setHasSearched] = useState(false);
+
+  const [stats, setStats] = useState({
+    total: 0,
+    newCandidates: 0,
+    qualified: 0,
+  });
+
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
     phone_number: '',
-    job_id: '',
+    job_ids: [] as string[],
     address: '',
     experience: '',
     education: '',
     university: '',
     status: 'Mới',
     source: '',
+    source_id: '',
     skills: [] as string[]
   });
 
+  const fetchCandidateStats = async () => {
+    const { data, error } = await supabase
+      .from('cv_candidates')
+      .select('id, status, mandatory_requirements_met');
+
+    if (error) return;
+
+    setStats({
+      total: data.length,
+      newCandidates: data.filter(c => c.status === 'Mới').length,
+      qualified: data.filter(c => c.mandatory_requirements_met).length,
+    });
+  };
+
   useEffect(() => {
-    fetchCandidates();
+    fetchCandidateStats();
   }, []);
+
+  useEffect(() => {
+    let count = 0;
+
+    if (tempFilterStatus !== 'all') count++;
+    if (tempFilterPosition !== 'all') count++;
+    if (tempFilterLevel !== 'all') count++;
+    if (tempFilterSource !== 'all') count++;
+
+    setActiveFilterCount(count);
+  }, [
+    tempFilterStatus,
+    tempFilterPosition,
+    tempFilterLevel,
+    tempFilterSource,
+  ]);
+
+  useEffect(() => {
+    fetchCandidates(page, searchQuery, {
+      status: filterStatus,
+      position: filterPosition,
+      level: filterLevel,
+      source: filterSource,
+    });
+  }, [page, searchQuery, filterStatus, filterPosition, filterLevel, filterSource]);
+
+  useEffect(() => {
+    async function fetchSources() {
+      const { data } = await supabase
+        .from('cv_sources')
+        .select('id, code, channel')
+        .eq('is_active', true)
+        .order('channel')
+
+      if (data) setSources(data)
+    }
+
+    fetchSources()
+  }, [])
+
+  useEffect(() => {
+    let sourceCode = searchParams.get("source")
+
+    if (!sourceCode) {
+      sourceCode = sessionStorage.getItem("source") || null
+    } else {
+      sessionStorage.setItem("source", sourceCode)
+      window.history.replaceState({}, "", window.location.pathname)
+    }
+
+    if (!sourceCode || sources.length === 0) return
+
+    const found = sources.find(s => s.code === sourceCode)
+    if (found) {
+      handleInputChange("source", found.id)
+    }
+  }, [searchParams, sources])
 
   useEffect(() => {
     async function getJobs() {
@@ -199,11 +318,32 @@ export function CandidatesPage() {
     getJobs();
   }, []);
 
+  const jobTitles = useMemo(() => {
+    return Array.from(
+      new Set(jobs.map(j => j.title))
+    );
+  }, [jobs]);
+
+  const levelsByPosition = useMemo(() => {
+    if (tempFilterPosition === 'all') return [];
+
+    return Array.from(
+      new Set(
+        jobs
+          .filter(j => j.title === tempFilterPosition)
+          .map(j => j.level)
+          .filter(Boolean)
+      )
+    );
+  }, [jobs, tempFilterPosition]);
+
   useEffect(() => {
-    if (formData.job_id) {
-      const job = jobs.find(j => j.id === formData.job_id);
+    if (formData.job_ids.length > 0) {
+      const firstJobId = formData.job_ids[0];
+      const job = jobs.find(j => j.id === firstJobId);
+
       setSelectedJob(job || null);
-      
+
       if (job?.mandatory_requirements) {
         setCurrentTab('requirements');
       }
@@ -212,30 +352,22 @@ export function CandidatesPage() {
       setMandatoryRequirementsMet(false);
       setMandatoryRequirementsNotes('');
     }
-  }, [formData.job_id, jobs]);
+  }, [formData.job_ids, jobs]);
 
-  const fetchCandidates = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('cv_candidates')
-      .select(`
-        *,
-        cv_jobs ( title, level ),
-        cv_candidate_skills ( 
-          cv_skills ( id, name, category )
-        )
-      `)
-      .order('created_at', { ascending: false });
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <Loader2 className="h-12 w-12 animate-spin text-blue-600 mx-auto mb-4" />
+          <p className="text-gray-600">Đang xác thực...</p>
+        </div>
+      </div>
+    )
+  }
 
-    if (data) {
-      const candidatesData = data as Candidate[];
-      setCandidates(candidatesData);
-    }
-    if (error) {
-      console.error('Error fetching candidates:', error);
-    }
-    setLoading(false);
-  };
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />
+  }
 
   const handleInputChange = (field: string, value: string | string[]) => {
     setFormData(prev => ({
@@ -249,13 +381,14 @@ export function CandidatesPage() {
       full_name: '',
       email: '',
       phone_number: '',
-      job_id: '',
+      job_ids: [],
       address: '',
       experience: '',
       education: '',
       university: '',
       status: 'Mới',
       source: '',
+      source_id: '',
       skills: []
     });
     setCurrentTab('basic');
@@ -282,11 +415,11 @@ export function CandidatesPage() {
 
     try {
       setIsUploading(true);
-      
+
       console.log('=== BẮT ĐẦU PARSE CV ===');
       const parsed = await parseCV(file);
       console.log('=== KẾT QUẢ PARSE ===', parsed);
-      
+
       setParsedData(parsed);
 
       let filledCount = 0;
@@ -349,8 +482,8 @@ export function CandidatesPage() {
       if (parsed.experience) {
         console.log('✅ Điền Kinh nghiệm:', parsed.experience.substring(0, 100));
         handleInputChange('experience', parsed.experience);
-        const expPreview = parsed.experience.length > 50 
-          ? parsed.experience.substring(0, 50) + '...' 
+        const expPreview = parsed.experience.length > 50
+          ? parsed.experience.substring(0, 50) + '...'
           : parsed.experience;
         foundInfo.push(`💼 Kinh nghiệm: ${expPreview}`);
         filledCount++;
@@ -372,10 +505,10 @@ export function CandidatesPage() {
 
       const message = filledCount > 0
         ? `✅ Đã phân tích CV thành công!\n\n` +
-          `Tự động điền ${filledCount}/8 trường:\n${foundInfo.join('\n')}\n\n` +
-          `${filledCount < 8 ? '⚠️ Vui lòng bổ sung các trường còn thiếu.' : '✓ Tất cả thông tin đã được điền!'}`
+        `Tự động điền ${filledCount}/8 trường:\n${foundInfo.join('\n')}\n\n` +
+        `${filledCount < 8 ? '⚠️ Vui lòng bổ sung các trường còn thiếu.' : '✓ Tất cả thông tin đã được điền!'}`
         : `⚠️ Không thể trích xuất thông tin từ CV.\n\n` +
-          `Vui lòng nhập thủ công hoặc thử file CV khác.`;
+        `Vui lòng nhập thủ công hoặc thử file CV khác.`;
 
       alert(message);
 
@@ -398,9 +531,8 @@ export function CandidatesPage() {
     setParsedData(null);
   };
 
-  // ✅ CẬP NHẬT: handleSubmit - Thêm logging và RÀNG BUỘC TRẠNG THÁI "MỚI"
   const handleSubmit = async () => {
-    if (!formData.full_name || !formData.email || !formData.job_id) {
+    if (!formData.full_name || !formData.email || formData.job_ids.length === 0) {
       alert('Vui lòng điền đầy đủ thông tin bắt buộc (Họ tên, Email, Vị trí ứng tuyển)');
       return;
     }
@@ -412,85 +544,118 @@ export function CandidatesPage() {
     }
 
     setIsSaving(true);
+
     try {
-      let cvUrl = null;
-      let cvFileName = null;
-      let parsedCV = null;
+      let cvUrl: string | null = null;
+      let cvFileName: string | null = null;
+      let parsedCV: any = null;
 
       if (selectedFile) {
         const fileName = `${Date.now()}_${selectedFile.name}`;
-        const { data: uploadData, error: uploadError } = await supabase.storage
+
+        const { error: uploadError } = await supabase.storage
           .from('cv-files')
           .upload(fileName, selectedFile);
 
         if (uploadError) throw uploadError;
 
-        const { data: publicUrlData } = supabase.storage.from('cv-files').getPublicUrl(fileName);
+        const { data: publicUrlData } = supabase
+          .storage
+          .from('cv-files')
+          .getPublicUrl(fileName);
+
         cvUrl = publicUrlData.publicUrl;
         cvFileName = selectedFile.name;
         parsedCV = parsedData;
       }
 
-      const { data, error } = await supabase
+      const { data: profile, error: profileError } = await supabase
+        .from('cv_profiles')
+        .select('id')
+        .eq('auth_user_id', user?.id)
+        .single();
+
+      if (profileError || !profile) {
+        throw new Error('Không tìm thấy hồ sơ người dùng');
+      }
+
+      const profileId = profile.id;
+
+      const { data: candidate, error: candidateError } = await supabase
         .from('cv_candidates')
         .insert({
           full_name: formData.full_name,
           email: formData.email,
           phone_number: formData.phone_number || null,
-          job_id: formData.job_id,
           address: formData.address || null,
           experience: formData.experience || null,
           education: formData.education || null,
           university: formData.university || null,
-          status: 'Mới', // 🔒 LUÔN LUÔN LÀ "MỚI" KHI TẠO
-          source: formData.source || null,
+          job_id: null,
+          status: 'Mới',
+          source_id: formData.source || null,
           cv_url: cvUrl,
           cv_file_name: cvFileName,
           cv_parsed_data: parsedCV,
           mandatory_requirements_met: mandatoryRequirementsMet,
           mandatory_requirements_notes: mandatoryRequirementsNotes || null,
+          created_by: profileId
         })
         .select()
         .single();
 
-      if (error) throw error;
+      if (candidateError) throw candidateError;
 
-      // Save skills
-      await saveCandidateSkills(data.id, formData.skills);
+      const candidateJobs = formData.job_ids.map(jobId => ({
+        candidate_id: candidate.id,
+        job_id: jobId,
+      }));
 
-      // ✅ LOG ACTIVITY - Thêm ứng viên mới
+      const { error: candidateJobError } = await supabase
+        .from('cv_candidate_jobs')
+        .insert(candidateJobs);
+
+      if (candidateJobError) throw candidateJobError;
+
+      await saveCandidateSkills(candidate.id, formData.skills);
+
       try {
-        const jobTitle = jobs.find(j => j.id === formData.job_id)?.title;
+        const jobTitles = jobs
+          .filter(j => formData.job_ids.includes(j.id))
+          .map(j => j.title)
+          .join(', ');
+
         await ActivityLogger.logCVSubmitted(
           formData.full_name,
-          data.id,
-          jobTitle
+          candidate.id,
+          jobTitles
         );
       } catch (logError) {
         console.error('Failed to log activity:', logError);
-        // Không throw để không ảnh hưởng UX
       }
 
-      // Fetch full data
       const { data: fullData } = await supabase
         .from('cv_candidates')
         .select(`
-          *,
-          cv_jobs ( title, level ),
-          cv_candidate_skills ( 
-            cv_skills ( id, name, category )
-          )
-        `)
-        .eq('id', data.id)
+        *,
+        cv_candidate_jobs (
+          cv_jobs ( id, title, level )
+        ),
+        cv_candidate_skills (
+          cv_skills ( id, name, category )
+        ),
+        cv_sources ( id, code, channel )
+      `)
+        .eq('id', candidate.id)
         .single();
 
       if (fullData) {
         setCandidates(prev => [fullData as Candidate, ...prev]);
-        
         setIsDialogOpen(false);
         resetForm();
-        alert('✓ Thêm ứng viên thành công!');
+        alert('✅ Thêm ứng viên thành công!');
       }
+
     } catch (err: any) {
       console.error('Error creating candidate:', err);
       alert('Lỗi: ' + (err.message || 'Không thể thêm ứng viên'));
@@ -499,12 +664,24 @@ export function CandidatesPage() {
     }
   };
 
-  // ✅ CẬP NHẬT: handleUpdateCandidate - Thêm logging
   const handleUpdateCandidate = async () => {
     if (!editCandidate) return;
     setIsSaving(true);
+
     try {
-      const { data, error } = await supabase
+      const { data: profile, error: profileError } = await supabase
+        .from('cv_profiles')
+        .select('id')
+        .eq('auth_user_id', user?.id)
+        .single();
+
+      if (profileError || !profile) {
+        throw new Error('Không tìm thấy hồ sơ người dùng');
+      }
+
+      const profileId = profile.id;
+
+      const { error: updateError } = await supabase
         .from('cv_candidates')
         .update({
           full_name: formData.full_name,
@@ -514,55 +691,47 @@ export function CandidatesPage() {
           experience: formData.experience || null,
           education: formData.education || null,
           university: formData.university || null,
-          // status: formData.status, // ⚠️ ĐÃ LOẠI BỎ CẬP NHẬT STATUS Ở ĐÂY NHƯ YÊU CẦU TRƯỚC
           source: formData.source || null,
+          source_id: formData.source_id || null,
+          updated_at: new Date().toISOString(),
+          updated_by: profileId
         })
-        .eq('id', editCandidate.id)
-        .select(`
-          *,
-          cv_jobs ( title, level )
-        `);
+        .eq('id', editCandidate.id);
 
-      if (error) throw error;
+      if (updateError) throw updateError;
 
-      // Save skills
+      // Chỉ cập nhật skills, bỏ hoàn toàn phần job
       await saveCandidateSkills(editCandidate.id, formData.skills);
 
-      // ✅ LOG ACTIVITY - Cập nhật ứng viên
-      try {
-        await ActivityLogger.logCustomActivity(
-          'Cập nhật thông tin ứng viên',
-          `Cập nhật thông tin ứng viên ${formData.full_name}`,
-          'cv',
-          editCandidate.id
-        );
-      } catch (logError) {
-        console.error('Failed to log activity:', logError);
-      }
-
-      // Fetch complete data
-      const { data: completeData } = await supabase
+      // Lấy dữ liệu đầy đủ của candidate
+      const { data: completeData, error: fetchError } = await supabase
         .from('cv_candidates')
         .select(`
           *,
-          cv_jobs ( title, level ),
-          cv_candidate_skills ( 
+          cv_candidate_jobs (
+            job_id,
+            cv_jobs ( id, title, level )
+          ),
+          cv_candidate_skills (
             cv_skills ( id, name, category )
-          )
+          ),
+          cv_sources ( id, code, channel )
         `)
         .eq('id', editCandidate.id)
         .single();
 
-      if (completeData) {
-        const updatedCandidate = completeData as Candidate;
-        setCandidates(prev =>
-          prev.map(c => (c.id === editCandidate.id ? updatedCandidate : c))
-        );
-        
-        setEditCandidate(null);
-        resetForm();
-        alert('✓ Cập nhật thông tin thành công!');
-      }
+      if (fetchError) throw fetchError;
+
+      // Cập nhật state
+      setCandidates(prev =>
+        prev.map(c =>
+          c.id === editCandidate.id ? (completeData as Candidate) : c
+        )
+      );
+
+      setEditCandidate(null);
+      resetForm();
+      alert('✓ Cập nhật thông tin thành công!');
     } catch (err: any) {
       console.error('Error updating candidate:', err);
       alert('Lỗi: ' + (err.message || 'Không thể cập nhật'));
@@ -576,20 +745,27 @@ export function CandidatesPage() {
   };
 
   const handleEditCandidate = (candidate: Candidate) => {
-    const skills = candidate.cv_candidate_skills?.map(item => item.cv_skills.name) || [];
+    const skills =
+      candidate.cv_candidate_skills?.map(item => item.cv_skills.name) || [];
+
+    const jobIds =
+      candidate.cv_candidate_jobs?.map((j: { job_id: any }) => j.job_id) || [];
+
     setFormData({
       full_name: candidate.full_name || '',
       email: candidate.email || '',
       phone_number: candidate.phone_number || '',
-      job_id: '',
+      job_ids: jobIds,
       address: candidate.address || '',
       experience: candidate.experience || '',
       education: candidate.education || '',
       university: candidate.university || '',
       status: candidate.status || 'Mới',
       source: candidate.source || '',
+      source_id: candidate.source_id || '',
       skills,
     });
+
     setEditCandidate(candidate);
   };
 
@@ -614,8 +790,7 @@ export function CandidatesPage() {
           return;
         }
         setViewCVCandidate(data as Candidate);
-        
-        // ✅ LOG ACTIVITY - Xem CV (optional)
+
         try {
           await ActivityLogger.logCVViewed(candidate.full_name, candidate.id);
         } catch (logError) {
@@ -664,14 +839,12 @@ export function CandidatesPage() {
     setDeleteCandidate(candidate);
   };
 
-  // ✅ CẬP NHẬT: confirmDelete - Thêm logging
   const confirmDelete = async () => {
     if (!deleteCandidate) return;
 
-    const candidateName = deleteCandidate.full_name; // ✅ Lưu tên trước khi xóa
+    const candidateName = deleteCandidate.full_name;
 
     try {
-      // Delete CV file if exists
       if (deleteCandidate.cv_url) {
         const fileName = deleteCandidate.cv_url.split('/').pop();
         if (fileName) {
@@ -679,7 +852,6 @@ export function CandidatesPage() {
         }
       }
 
-      // Delete candidate
       const { error } = await supabase
         .from('cv_candidates')
         .delete()
@@ -687,14 +859,12 @@ export function CandidatesPage() {
 
       if (error) throw error;
 
-      // ✅ LOG ACTIVITY - Xóa ứng viên
       try {
         await ActivityLogger.logCVDeleted(candidateName);
       } catch (logError) {
         console.error('Failed to log activity:', logError);
       }
 
-      // Update UI
       setCandidates(prev => prev.filter(c => c.id !== deleteCandidate.id));
       setDeleteCandidate(null);
       alert('✓ Đã xóa ứng viên thành công!');
@@ -704,11 +874,22 @@ export function CandidatesPage() {
     }
   };
 
+  // const applyFilters = () => {
+  //   setFilterStatus(tempFilterStatus);
+  //   setFilterPosition(tempFilterPosition);
+  //   setFilterLevel(tempFilterLevel);
+  //   setFilterSource(tempFilterSource);
+  //   setIsFilterOpen(false);
+  // };
+
   const applyFilters = () => {
-    setFilterStatus(tempFilterStatus);
-    setFilterPosition(tempFilterPosition);
-    setFilterLevel(tempFilterLevel);
-    setFilterSource(tempFilterSource);
+    setAppliedFilters({
+      status: tempFilterStatus,
+      position: tempFilterPosition,
+      level: tempFilterLevel,
+      source: tempFilterSource,
+    });
+
     setIsFilterOpen(false);
   };
 
@@ -718,6 +899,29 @@ export function CandidatesPage() {
     setTempFilterLevel('all');
     setTempFilterSource('all');
   };
+
+  const handleResetSearch = () => {
+    setSearchInput('');
+    setSearchQuery('');
+
+    setTempFilterStatus('all');
+    setTempFilterPosition('all');
+    setTempFilterLevel('all');
+    setTempFilterSource('all');
+
+    setAppliedFilters({
+      status: 'all',
+      position: 'all',
+      level: 'all',
+      source: 'all',
+    });
+
+    setPage(1);
+    setHasSearched(false);
+
+    fetchCandidates(1);
+  };
+
 
   const exportCSV = () => {
     const headers = ['ID', 'Full Name', 'Email', 'Phone', 'Status', 'Source', 'Position', 'Level', 'Requirements Met'];
@@ -747,23 +951,29 @@ export function CandidatesPage() {
     URL.revokeObjectURL(url);
   };
 
-  const uniquePositions = Array.from(new Set(candidates.map(c => c.cv_jobs?.title).filter((v): v is string => !!v)));
-  const uniqueLevels = Array.from(new Set(candidates.map(c => c.cv_jobs?.level).filter((v): v is string => !!v)));
   const uniqueStatuses = ['Mới', 'Sàng lọc', 'Phỏng vấn', 'Chấp nhận', 'Từ chối'];
+  const filteredCandidates = candidates;
 
-  const filteredCandidates = candidates.filter(candidate => {
-    const matchesSearch = searchQuery === '' || 
-      candidate.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      candidate.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (candidate.cv_jobs?.title && candidate.cv_jobs.title.toLowerCase().includes(searchQuery.toLowerCase()));
+  const handleRefresh = () => {
+    setPage(1);
+    fetchCandidates(1);
+  };
 
-    const matchesStatus = filterStatus === 'all' || candidate.status === filterStatus;
-    const matchesPosition = filterPosition === 'all' || candidate.cv_jobs?.title === filterPosition;
-    const matchesLevel = filterLevel === 'all' || candidate.cv_jobs?.level === filterLevel;
-    const matchesSource = filterSource === 'all' || candidate.source === filterSource;
+  const canSearch = useMemo(() => {
+    if (hasSearched) return true;
 
-    return matchesSearch && matchesStatus && matchesPosition && matchesLevel && matchesSource;
-  }).slice(0, 100);
+    const hasSearchText = searchInput.trim().length > 0;
+
+    const hasFilter =
+      appliedFilters.status !== 'all' ||
+      appliedFilters.position !== 'all' ||
+      appliedFilters.level !== 'all' ||
+      appliedFilters.source !== 'all';
+
+    return hasSearchText || hasFilter;
+  }, [searchInput, appliedFilters, hasSearched]);
+
+  console.log("searchQuery:", searchQuery);
 
   return (
     <div className="min-h-screen bg-gray-50/50 p-6 space-y-6">
@@ -773,8 +983,8 @@ export function CandidatesPage() {
           <p className="text-sm text-muted-foreground">Quản lý và theo dõi tất cả ứng viên</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={fetchCandidates}>Làm mới</Button>
-          <Button 
+          <Button variant="outline" onClick={() => handleRefresh()}>Làm mới</Button>
+          <Button
             className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
             onClick={() => setIsDialogOpen(true)}
           >
@@ -790,42 +1000,42 @@ export function CandidatesPage() {
           <DialogHeader>
             <div className="flex items-center justify-between">
               <div>
-                <DialogTitle className="text-xl font-bold">Thêm ứng viên mới</DialogTitle>
+                <DialogTitle className="text-xl font-bold">Thêm CV mới của tôi</DialogTitle>
                 <p className="text-sm text-gray-500 mt-1">
-                  Nhập thông tin ứng viên mới và tải lên CV nếu có. Các trường có dấu (*) là bắt buộc.
+                  Nhập thông tin cá nhân của bạn và tải lên CV nếu có. Các trường có dấu (*) là bắt buộc.
                 </p>
               </div>
             </div>
           </DialogHeader>
 
+          {/* Tabs */}
           <div className="flex gap-2 mt-4">
             <button
-              className={`flex-1 px-4 py-2 text-sm font-medium transition-colors rounded-lg ${
-                currentTab === 'basic'
-                  ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
+              className={`flex-1 px-4 py-2 text-sm font-medium transition-colors rounded-lg ${currentTab === 'basic'
+                ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
               onClick={() => setCurrentTab('basic')}
             >
               Thông tin cơ bản
             </button>
             <button
-              className={`flex-1 px-4 py-2 text-sm font-medium transition-colors rounded-lg ${
-                currentTab === 'cv'
-                  ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
+              className={`flex-1 px-4 py-2 text-sm font-medium transition-colors rounded-lg ${currentTab === 'cv'
+                ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
               onClick={() => setCurrentTab('cv')}
             >
               CV & Tài liệu
             </button>
-            {selectedJob?.mandatory_requirements && (
+
+            {/* Tính toán các job có yêu cầu bắt buộc */}
+            {jobs.some(job => formData.job_ids.includes(job.id) && job.mandatory_requirements) && (
               <button
-                className={`flex-1 px-4 py-2 text-sm font-medium transition-colors rounded-lg relative ${
-                  currentTab === 'requirements'
-                    ? 'bg-amber-50 text-amber-700 border-2 border-amber-300'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
+                className={`flex-1 px-4 py-2 text-sm font-medium transition-colors rounded-lg relative ${currentTab === 'requirements'
+                  ? 'bg-amber-50 text-amber-700 border-2 border-amber-300'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
                 onClick={() => setCurrentTab('requirements')}
               >
                 Yêu cầu bắt buộc
@@ -837,8 +1047,9 @@ export function CandidatesPage() {
           </div>
 
           <div className="mt-6 space-y-4">
-            {currentTab === 'basic' ? (
+            {currentTab === 'basic' && (
               <>
+                {/* Thông tin cơ bản */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">
@@ -876,31 +1087,46 @@ export function CandidatesPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">
                       Vị trí ứng tuyển <span className="text-red-500">*</span>
                     </label>
-                    <Select
-                      value={formData.job_id}
-                      onValueChange={(value) => handleInputChange('job_id', value)}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Chọn vị trí" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white z-60 shadow-lg border border-gray-200 max-h-[300px]">
-                        {jobs.map((job) => (
-                          <SelectItem key={job.id} value={job.id}>
-                            {job.title} - {job.level}
-                            {job.mandatory_requirements && <span className="ml-2 text-amber-600">⚠️</span>}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button variant="outline" className="w-full justify-start">
+                          {formData.job_ids.length > 0
+                            ? `${formData.job_ids.length} vị trí đã chọn`
+                            : 'Chọn vị trí ứng tuyển'}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[350px] max-h-[300px] overflow-y-auto">
+                        {jobs.map(job => {
+                          const checked = formData.job_ids.includes(job.id);
+                          return (
+                            <div key={job.id} className="flex items-center gap-2 py-1">
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(v) => {
+                                  const next = v
+                                    ? [...formData.job_ids, job.id]
+                                    : formData.job_ids.filter(id => id !== job.id);
+                                  handleInputChange('job_ids', next);
+                                }}
+                              />
+                              <span className="text-sm">
+                                {job.title} - {job.level}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </PopoverContent>
+                    </Popover>
                   </div>
                 </div>
 
-                {selectedJob?.mandatory_requirements && (
+                {/* Thông báo yêu cầu bắt buộc */}
+                {jobs.some(job => formData.job_ids.includes(job.id) && job.mandatory_requirements) && (
                   <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
                     <div className="flex items-start gap-2">
                       <Info className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
                       <div className="text-sm">
-                        <p className="font-medium text-amber-900">Vị trí này có yêu cầu bắt buộc</p>
+                        <p className="font-medium text-amber-900">Một hoặc nhiều vị trí có yêu cầu bắt buộc</p>
                         <p className="text-amber-700 text-xs mt-1">
                           Vui lòng kiểm tra tab "Yêu cầu bắt buộc" để xác nhận ứng viên đáp ứng đủ điều kiện
                         </p>
@@ -948,7 +1174,6 @@ export function CandidatesPage() {
                   </div>
                 </div>
 
-                {/* 🔒 ĐÃ LOẠI BỎ CHỌN TRẠNG THÁI (MẶC ĐỊNH LÀ MỚI) */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">Nguồn ứng tuyển</label>
                   <Select
@@ -958,13 +1183,13 @@ export function CandidatesPage() {
                     <SelectTrigger className="w-full">
                       <SelectValue placeholder="Chọn nguồn" />
                     </SelectTrigger>
-                    <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                      <SelectItem value="Website">Website</SelectItem>
-                      <SelectItem value="LinkedIn">LinkedIn</SelectItem>
-                      <SelectItem value="Facebook">Facebook</SelectItem>
-                      <SelectItem value="TopCV">TopCV</SelectItem>
-                      <SelectItem value="Giới thiệu">Giới thiệu</SelectItem>
-                      <SelectItem value="Khác">Khác</SelectItem>
+
+                    <SelectContent className="bg-white z-50 shadow-lg border">
+                      {sources.map(src => (
+                        <SelectItem key={src.id} value={src.id}>
+                          {src.channel}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -978,11 +1203,12 @@ export function CandidatesPage() {
                   />
                 </div>
               </>
-            ) : currentTab === 'cv' ? (
+            )}
+
+            {currentTab === 'cv' && (
               <div className="space-y-4">
-                <div className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
-                  selectedFile ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-blue-400'
-                }`}>
+                <div className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${selectedFile ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-blue-400'
+                  }`}>
                   <input
                     type="file"
                     id="cv-upload"
@@ -991,7 +1217,7 @@ export function CandidatesPage() {
                     onChange={handleFileSelect}
                     disabled={isUploading}
                   />
-                  
+
                   {isUploading ? (
                     <div className="space-y-4">
                       <div className="flex items-center justify-center">
@@ -1008,9 +1234,9 @@ export function CandidatesPage() {
                           AI đang trích xuất thông tin từ CV của bạn
                         </p>
                         <div className="flex items-center justify-center space-x-1">
-                          <div className="h-2 w-2 bg-blue-600 rounded-full animate-bounce" style={{animationDelay: '0s'}}></div>
-                          <div className="h-2 w-2 bg-blue-600 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
-                          <div className="h-2 w-2 bg-blue-600 rounded-full animate-bounce" style={{animationDelay: '0.4s'}}></div>
+                          <div className="h-2 w-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '0s' }}></div>
+                          <div className="h-2 w-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
+                          <div className="h-2 w-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
                         </div>
                       </div>
                       <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
@@ -1062,7 +1288,7 @@ export function CandidatesPage() {
                     </label>
                   )}
                 </div>
-                
+
                 {parsedData && (
                   <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                     <p className="text-sm font-medium text-blue-900 mb-2">
@@ -1079,28 +1305,34 @@ export function CandidatesPage() {
                   </div>
                 )}
               </div>
-            ) : currentTab === 'requirements' ? (
-              <div className="space-y-4">
-                <div className="p-4 bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-200 rounded-lg">
-                  <div className="flex items-start gap-3">
-                    <AlertTriangle className="w-6 h-6 text-amber-600 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <h4 className="font-semibold text-amber-900 mb-1">
-                        Yêu cầu bắt buộc cho vị trí: {selectedJob?.title}
-                      </h4>
-                      <p className="text-sm text-amber-800 mb-3">
-                        Ứng viên cần đáp ứng các yêu cầu bắt buộc sau để có thể ứng tuyển vào vị trí này:
-                      </p>
-                      <div className="bg-white rounded-lg p-3 text-sm text-gray-700 whitespace-pre-wrap border border-amber-200">
-                        {selectedJob?.mandatory_requirements}
+            )}
+
+            {currentTab === 'requirements' && (
+              <>
+                {/* Hiển thị tất cả các job bắt buộc */}
+                {jobs
+                  .filter(job => formData.job_ids.includes(job.id) && job.mandatory_requirements)
+                  .map(job => (
+                    <div key={job.id} className="space-y-4">
+                      <div className="p-4 bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-200 rounded-lg">
+                        <div className="flex items-start gap-3">
+                          <AlertTriangle className="w-6 h-6 text-amber-600 mt-0.5 flex-shrink-0" />
+                          <div>
+                            <h4 className="font-semibold text-amber-900 mb-1">
+                              Yêu cầu bắt buộc cho vị trí: {job.title}
+                            </h4>
+                            <div className="bg-white rounded-lg p-3 text-sm text-gray-700 whitespace-pre-wrap border border-amber-200">
+                              {job.mandatory_requirements}
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </div>
+                  ))}
 
                 <div className="p-4 bg-white border-2 border-gray-200 rounded-lg">
                   <div className="flex items-start gap-3 mb-4">
-                    <Checkbox 
+                    <Checkbox
                       id="requirements-met"
                       checked={mandatoryRequirementsMet}
                       onCheckedChange={(checked: boolean) => {
@@ -1145,31 +1377,36 @@ export function CandidatesPage() {
                     </p>
                   </div>
                 </div>
-
-                {mandatoryRequirementsMet && (
-                  <div className="p-4 bg-green-50 border border-green-200 rounded-lg">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-5 h-5 text-green-600" />
-                      <p className="text-sm font-medium text-green-800">
-                        ✓ Đã xác nhận ứng viên đáp ứng yêu cầu bắt buộc
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : null}
+              </>
+            )}
           </div>
 
+          {/* Footer buttons */}
           <div className="flex gap-3 mt-6 pt-4 border-t">
             <Button variant="outline" className="px-6" onClick={resetForm}>
               <X className="w-4 h-4 mr-2" />
               Reset
             </Button>
-            <Button variant="outline" className="px-6" onClick={() => { setIsDialogOpen(false); resetForm(); }} disabled={isSaving}>
+            <Button
+              variant="outline"
+              className="px-6"
+              onClick={() => {
+                setIsDialogOpen(false);
+                resetForm();
+              }}
+              disabled={isSaving}
+            >
               Hủy
             </Button>
             <Button className="flex-1 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleSubmit} disabled={isSaving}>
-              {isSaving ? <>Đang lưu...</> : <><Plus className="mr-2 h-4 w-4" />Thêm ứng viên</>}
+              {isSaving ? (
+                <>Đang lưu...</>
+              ) : (
+                <>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Thêm ứng viên
+                </>
+              )}
             </Button>
           </div>
         </DialogContent>
@@ -1215,12 +1452,12 @@ export function CandidatesPage() {
                 <div><label className="text-sm font-medium text-gray-500">Địa chỉ</label><p className="text-gray-900">{viewCandidate.address || 'N/A'}</p></div>
                 <div><label className="text-sm font-medium text-gray-500">Trường học</label><p className="text-gray-900">{viewCandidate.university || 'N/A'}</p></div>
                 <div><label className="text-sm font-medium text-gray-500">Cấp độ</label><p className="text-gray-900">{viewCandidate.cv_jobs?.level || 'N/A'}</p></div>
-                <div><label className="text-sm font-medium text-gray-500">Nguồn</label><p className="text-gray-900">{viewCandidate.source || 'N/A'}</p></div>
+                <div><label className="text-sm font-medium text-gray-500">Nguồn</label><p className="text-gray-900">{viewCandidate.cv_sources?.channel || 'N/A'}</p></div>
               </div>
 
               <div><label className="text-sm font-medium text-gray-500">Kinh nghiệm</label><p className="text-gray-900 mt-1">{viewCandidate.experience || 'Chưa có thông tin'}</p></div>
               <div><label className="text-sm font-medium text-gray-500">Học vấn</label><p className="text-gray-900 mt-1">{viewCandidate.education || 'Chưa có thông tin'}</p></div>
-              
+
               {viewCandidate.mandatory_requirements_notes && (
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
                   <label className="text-sm font-medium text-amber-900 block mb-1">
@@ -1229,7 +1466,7 @@ export function CandidatesPage() {
                   <p className="text-sm text-amber-800">{viewCandidate.mandatory_requirements_notes}</p>
                 </div>
               )}
-              
+
               <div>
                 <label className="text-sm font-medium text-gray-500">Kỹ năng</label>
                 <div className="mt-1">
@@ -1248,6 +1485,40 @@ export function CandidatesPage() {
               </div>
 
               <div><label className="text-sm font-medium text-gray-500">Ngày ứng tuyển</label><p className="text-gray-900">{new Date(viewCandidate.created_at).toLocaleDateString('vi-VN')}</p></div>
+
+              <div className="space-y-2 border-t py-2">
+                <div className="text-sm text-gray-600 flex items-center justify-between">
+                  <div>
+                    <span className="font-medium">Người thêm CV:</span>{" "}
+                    {viewCandidate.created_by_profile
+                      ? `${viewCandidate.created_by_profile.full_name} (${viewCandidate.created_by_profile.email})`
+                      : "N/A"}
+                    {" - "}
+                    {formatDateTimeVN(viewCandidate.created_at)}
+                  </div>
+                  {viewCandidate.created_by_profile?.role && (
+                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${getRoleInfo(viewCandidate.created_by_profile.role).color}`}>
+                      {getRoleInfo(viewCandidate.created_by_profile.role).name}
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-sm text-gray-600 flex items-center justify-between">
+                  <div>
+                    <span className="font-medium">Người chỉnh sửa CV gần nhất:</span>{" "}
+                    {viewCandidate.updated_by_profile
+                      ? `${viewCandidate.updated_by_profile.full_name} (${viewCandidate.updated_by_profile.email})`
+                      : "N/A"}
+                    {" - "}
+                    {viewCandidate.updated_at ? formatDateTimeVN(viewCandidate.updated_at) : "Chưa cập nhật"}
+                  </div>
+                  {viewCandidate.updated_by_profile?.role && (
+                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${getRoleInfo(viewCandidate.updated_by_profile.role).color}`}>
+                      {getRoleInfo(viewCandidate.updated_by_profile.role).name}
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
           ) : null}
         </DialogContent>
@@ -1257,7 +1528,7 @@ export function CandidatesPage() {
       <Dialog open={!!editCandidate || isLoadingEdit} onOpenChange={() => { setEditCandidate(null); resetForm(); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Chỉnh sửa thông tin ứng viên</DialogTitle>
+            <DialogTitle>Chỉnh sửa thông tin cá nhân và CV của tôi</DialogTitle>
           </DialogHeader>
           {isLoadingEdit ? (
             <div className="text-center py-12">
@@ -1284,18 +1555,21 @@ export function CandidatesPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {/* ĐÃ XÓA PHẦN CHỌN TRẠNG THÁI Ở ĐÂY */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Nguồn</label>
-                  <Select value={formData.source} onValueChange={(value) => handleInputChange('source', value)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent className="bg-white z-50">
-                      <SelectItem value="Website">Website</SelectItem>
-                      <SelectItem value="LinkedIn">LinkedIn</SelectItem>
-                      <SelectItem value="Facebook">Facebook</SelectItem>
-                      <SelectItem value="TopCV">TopCV</SelectItem>
-                      <SelectItem value="Giới thiệu">Giới thiệu</SelectItem>
-                      <SelectItem value="Khác">Khác</SelectItem>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5"> </label>
+                  <Select
+                    value={formData.source_id}
+                    onValueChange={(value) => handleInputChange('source_id', value)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Chọn nguồn" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white z-50 shadow-lg border">
+                      {sources.map(src => (
+                        <SelectItem key={src.id} value={src.id}>
+                          {src.channel}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1322,36 +1596,74 @@ export function CandidatesPage() {
       </Dialog>
 
       {/* Dialog Xem CV */}
-      <Dialog open={!!viewCVCandidate || isLoadingCV} onOpenChange={() => setViewCVCandidate(null)}>
-        <DialogContent className="max-w-4xl max-h-[90vh]">
-          <DialogHeader>
-            <DialogTitle>CV - {viewCVCandidate?.full_name}</DialogTitle>
-          </DialogHeader>
-          {isLoadingCV ? (
-            <div className="text-center py-12">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-              <p className="text-gray-500 mt-4">Đang tải CV...</p>
-            </div>
-          ) : viewCVCandidate?.cv_url ? (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">{viewCVCandidate.cv_file_name}</p>
-                  <p className="text-sm text-gray-500">Ngày upload: {new Date(viewCVCandidate.created_at).toLocaleDateString('vi-VN')}</p>
-                </div>
-                <a href={viewCVCandidate.cv_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                  <Download className="w-4 h-4" />
-                  Tải xuống
-                </a>
+      <Dialog
+        open={!!viewCVCandidate || isLoadingCV}
+        onOpenChange={() => setViewCVCandidate(null)}
+      >
+        <DialogContent
+          className="
+            max-w-[95vw]
+            w-full
+            h-[90vh]
+            overflow-hidden
+            p-0
+          "
+        >
+          <div className="flex flex-col h-full">
+            <DialogHeader className="px-6 py-4 border-b">
+              <DialogTitle>
+                CV - {viewCVCandidate?.full_name}
+              </DialogTitle>
+            </DialogHeader>
+
+            {isLoadingCV ? (
+              <div className="flex-1 flex flex-col items-center justify-center">
+                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
+                <p className="text-gray-500 mt-4">Đang tải CV...</p>
               </div>
-              <iframe src={viewCVCandidate.cv_url} className="w-full h-[600px] border rounded-lg" title="CV Preview" />
-            </div>
-          ) : (
-            <div className="text-center py-12">
-              <FileText className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-              <p className="text-gray-500">Ứng viên chưa upload CV</p>
-            </div>
-          )}
+            ) : viewCVCandidate?.cv_url ? (
+              <div className="flex-1 overflow-hidden flex flex-col gap-4 px-6 py-4">
+                {/* Header file */}
+                <div className="flex items-center justify-between bg-gray-50 p-4 rounded-lg">
+                  <div>
+                    <p className="font-medium">
+                      {viewCVCandidate.cv_file_name}
+                    </p>
+                    <p className="text-sm text-gray-500">
+                      Ngày upload:{' '}
+                      {new Date(viewCVCandidate.created_at).toLocaleDateString('vi-VN')}
+                    </p>
+                  </div>
+
+                  <a
+                    href={viewCVCandidate.cv_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                  >
+                    <Download className="w-4 h-4" />
+                    Tải xuống
+                  </a>
+                </div>
+
+                {/* PDF viewer */}
+                <div className="flex-1 overflow-hidden rounded-lg border">
+                  <iframe
+                    src={`${viewCVCandidate.cv_url}#toolbar=0&navpanes=0`}
+                    className="w-full h-full"
+                    title="CV Preview"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center">
+                <FileText className="w-16 h-16 text-gray-400 mb-4" />
+                <p className="text-gray-500">
+                  Ứng viên chưa upload CV
+                </p>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -1374,7 +1686,7 @@ export function CandidatesPage() {
                   {analyzeCVCandidate.cv_parsed_data.email && <div><span className="font-medium">Email:</span> {analyzeCVCandidate.cv_parsed_data.email}</div>}
                   {analyzeCVCandidate.cv_parsed_data.phone && <div><span className="font-medium">Số điện thoại:</span> {analyzeCVCandidate.cv_parsed_data.phone}</div>}
                   {analyzeCVCandidate.cv_parsed_data.university && <div><span className="font-medium">Trường học:</span> {analyzeCVCandidate.cv_parsed_data.university}</div>}
-                  
+
                   {analyzeCVCandidate.cv_parsed_data.skills && analyzeCVCandidate.cv_parsed_data.skills.length > 0 && (
                     <div>
                       <span className="font-medium">Kỹ năng phát hiện từ CV:</span>
@@ -1389,11 +1701,10 @@ export function CandidatesPage() {
               </div>
 
               {analyzeCVCandidate.mandatory_requirements_met !== undefined && (
-                <div className={`p-4 border-2 rounded-lg ${
-                  analyzeCVCandidate.mandatory_requirements_met 
-                    ? 'bg-green-50 border-green-200' 
-                    : 'bg-amber-50 border-amber-200'
-                }`}>
+                <div className={`p-4 border-2 rounded-lg ${analyzeCVCandidate.mandatory_requirements_met
+                  ? 'bg-green-50 border-green-200'
+                  : 'bg-amber-50 border-amber-200'
+                  }`}>
                   <div className="flex items-start gap-2">
                     {analyzeCVCandidate.mandatory_requirements_met ? (
                       <CheckCircle2 className="w-5 h-5 text-green-600 mt-0.5" />
@@ -1401,13 +1712,12 @@ export function CandidatesPage() {
                       <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5" />
                     )}
                     <div>
-                      <h4 className={`font-semibold mb-1 ${
-                        analyzeCVCandidate.mandatory_requirements_met 
-                          ? 'text-green-900' 
-                          : 'text-amber-900'
-                      }`}>
-                        {analyzeCVCandidate.mandatory_requirements_met 
-                          ? 'Ứng viên đáp ứng yêu cầu bắt buộc' 
+                      <h4 className={`font-semibold mb-1 ${analyzeCVCandidate.mandatory_requirements_met
+                        ? 'text-green-900'
+                        : 'text-amber-900'
+                        }`}>
+                        {analyzeCVCandidate.mandatory_requirements_met
+                          ? 'Ứng viên đáp ứng yêu cầu bắt buộc'
                           : 'Chưa xác nhận yêu cầu bắt buộc'}
                       </h4>
                       {analyzeCVCandidate.mandatory_requirements_notes && (
@@ -1460,6 +1770,65 @@ export function CandidatesPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Bộ lọc và nút chức năng */}
+      <div className="flex flex-wrap gap-4 items-center justify-between">
+        <div className="flex flex-wrap gap-4 items-center flex-1">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+            <Input
+              className="pl-9"
+              placeholder="Tìm theo tên, email, vị trí..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearchInput('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <Button variant="outline" onClick={() => setIsFilterOpen(true)}>
+            <Filter className="mr-2 h-4 w-4" />
+            Bộ lọc nâng cao
+            {activeFilterCount > 0 && (
+              <span className="ml-2 rounded-full bg-blue-600 text-white text-xs px-2 py-0.5">
+                {activeFilterCount}
+              </span>
+            )}
+          </Button>
+          <Button
+            disabled={!canSearch}
+            onClick={() => {
+              setPage(1);
+              setSearchQuery(searchInput);
+              setHasSearched(true);
+              fetchCandidates(1, searchInput, appliedFilters);
+            }}
+            className={!canSearch ? 'cursor-not-allowed opacity-60' : ''}
+          >
+            Tìm
+          </Button>
+          {hasSearched && (
+            <Button
+              onClick={handleResetSearch}
+              className="!bg-red-600 !text-white !hover:bg-red-700 !active:bg-red-800 !border !border-red-600 !shadow-sm !transition-colors"
+            >
+              Reset
+            </Button>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={exportCSV}>
+            <Download className="mr-2 h-4 w-4" />
+            Xuất CSV
+          </Button>
+        </div>
+      </div>
+
       {/* Dialog Bộ lọc */}
       <Dialog open={isFilterOpen} onOpenChange={setIsFilterOpen}>
         <DialogContent className="sm:max-w-[425px]">
@@ -1489,25 +1858,35 @@ export function CandidatesPage() {
                 </SelectTrigger>
                 <SelectContent className="z-60 bg-white shadow-lg border border-gray-200">
                   <SelectItem value="all">Tất cả vị trí</SelectItem>
-                  {uniquePositions.map(pos => (
-                    <SelectItem key={pos} value={pos}>{pos}</SelectItem>
+                  {jobTitles.map(title => (
+                    <SelectItem key={title} value={title}>
+                      {title}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Cấp độ</label>
-              <Select value={tempFilterLevel} onValueChange={setTempFilterLevel}>
+              <Select
+                value={tempFilterLevel}
+                onValueChange={setTempFilterLevel}
+                disabled={tempFilterPosition === 'all'}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Tất cả cấp độ" />
                 </SelectTrigger>
                 <SelectContent className="z-60 bg-white shadow-lg border border-gray-200">
                   <SelectItem value="all">Tất cả cấp độ</SelectItem>
-                  {uniqueLevels.map(level => (
-                    <SelectItem key={level} value={level}>{level}</SelectItem>
+                  {levelsByPosition.map(level => (
+                    <SelectItem key={level} value={level}>
+                      {level}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Nguồn</label>
@@ -1517,12 +1896,11 @@ export function CandidatesPage() {
                 </SelectTrigger>
                 <SelectContent className="z-60 bg-white shadow-lg border border-gray-200">
                   <SelectItem value="all">Tất cả nguồn</SelectItem>
-                  <SelectItem value="Website">Website</SelectItem>
-                  <SelectItem value="LinkedIn">LinkedIn</SelectItem>
-                  <SelectItem value="Facebook">Facebook</SelectItem>
-                  <SelectItem value="TopCV">TopCV</SelectItem>
-                  <SelectItem value="Giới thiệu">Giới thiệu</SelectItem>
-                  <SelectItem value="Khác">Khác</SelectItem>
+                  {sources.map(src => (
+                    <SelectItem key={src.id} value={src.id}>
+                      {src.channel}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -1541,7 +1919,7 @@ export function CandidatesPage() {
             <CardTitle className="text-sm font-medium text-gray-500">Tổng ứng viên</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{candidates.length}</div>
+            <div className="text-2xl font-bold">{stats.total}</div>
             <p className="text-xs text-muted-foreground">
               <TrendingUp className="inline h-4 w-4 mr-1 text-green-500" />
               +20.1% so với tháng trước
@@ -1553,7 +1931,7 @@ export function CandidatesPage() {
             <CardTitle className="text-sm font-medium text-gray-500">Ứng viên mới</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{candidates.filter(c => c.status === 'Mới').length}</div>
+            <div className="text-2xl font-bold">{stats.newCandidates}</div>
             <p className="text-xs text-muted-foreground">
               <Users className="inline h-4 w-4 mr-1 text-blue-500" />
               Trong tuần này
@@ -1566,7 +1944,7 @@ export function CandidatesPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {candidates.filter(c => c.mandatory_requirements_met).length}
+              {stats.qualified}
             </div>
             <p className="text-xs text-muted-foreground">
               <UserCheck className="inline h-4 w-4 mr-1 text-green-500" />
@@ -1574,31 +1952,6 @@ export function CandidatesPage() {
             </p>
           </CardContent>
         </Card>
-      </div>
-
-      {/* Bộ lọc và nút chức năng */}
-      <div className="flex flex-wrap gap-4 items-center justify-between">
-        <div className="flex flex-wrap gap-4 items-center flex-1">
-          <div className="relative min-w-[200px] flex-1">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <Input
-              className="pl-9"
-              placeholder="Tìm theo tên, email, vị trí..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-          <Button variant="outline" onClick={() => setIsFilterOpen(true)}>
-            <Filter className="mr-2 h-4 w-4" />
-            Bộ lọc nâng cao
-          </Button>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={exportCSV}>
-            <Download className="mr-2 h-4 w-4" />
-            Xuất CSV
-          </Button>
-        </div>
       </div>
 
       {/* Bảng ứng viên */}
@@ -1614,7 +1967,7 @@ export function CandidatesPage() {
           <p className="text-sm text-gray-500 mt-1">Thử thay đổi bộ lọc hoặc thêm ứng viên mới</p>
         </div>
       ) : (
-        <Card className="shadow-sm border-2 border-gray-100 overflow-hidden">
+        <Card className="shadow-sm border-2 border-gray-100 overflow-hidden px-3 py-1">
           <Table>
             <TableHeader>
               <TableRow className="bg-gray-50">
@@ -1647,12 +2000,36 @@ export function CandidatesPage() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    {candidate.cv_jobs ? (
-                      <div>
-                        <div className="font-medium">{candidate.cv_jobs.title}</div>
-                        <div className="text-sm text-gray-500">{candidate.cv_jobs.level}</div>
+                    {candidate.cv_candidate_jobs?.length ? (
+                      <div className="text-sm leading-relaxed whitespace-normal">
+                        {candidate.cv_candidate_jobs.reduce(
+                          (rows: any[], cj: any, index: number) => {
+                            if (index % 2 === 0) rows.push([]);
+                            rows[rows.length - 1].push(cj);
+                            return rows;
+                          },
+                          []
+                        ).map((row: any[], rowIndex: number) => (
+                          <div key={rowIndex}>
+                            {row.map((cj: any, i: number) => (
+                              <span key={cj.id}>
+                                <span className="font-medium">{cj.cv_jobs.title}</span>
+                                {cj.cv_jobs.level && (
+                                  <span className="text-gray-500">
+                                    {" "}({cj.cv_jobs.level})
+                                  </span>
+                                )}
+                                {i < row.length - 1 && ", "}
+                              </span>
+                            ))}
+                            {rowIndex <
+                              Math.ceil(candidate.cv_candidate_jobs.length / 2) - 1 && ","}
+                          </div>
+                        ))}
                       </div>
-                    ) : 'N/A'}
+                    ) : (
+                      <span className="text-gray-400">N/A</span>
+                    )}
                   </TableCell>
                   <TableCell>{getStatusBadge(candidate.status)}</TableCell>
                   <TableCell>
@@ -1702,6 +2079,15 @@ export function CandidatesPage() {
               ))}
             </TableBody>
           </Table>
+          <div className="pb-4">
+            <Pagination
+              totalItems={total}
+              pageSize={pageSize}
+              currentPage={page}
+              onChange={setPage}
+              item="ứng viên"
+            />
+          </div>
         </Card>
       )}
 

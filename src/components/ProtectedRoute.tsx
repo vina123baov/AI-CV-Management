@@ -1,6 +1,6 @@
 // src/components/ProtectedRoute.tsx - UPDATED VERSION
 import React from "react"
-import { Navigate, useLocation } from "react-router-dom"
+import { Navigate, useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "@/contexts/AuthContext"
 import { usePermissions } from "@/contexts/PermissionsContext"
 import { Loader2, Shield, AlertTriangle } from "lucide-react"
@@ -12,14 +12,18 @@ type Props = {
   requiredPermission?: { module: string; action: string } // NEW: Kiểm tra theo permission
 }
 
-export const ProtectedRoute: React.FC<Props> = ({ 
-  children, 
+export const ProtectedRoute: React.FC<Props> = ({
+  children,
   requiredRole,
-  requiredPermission 
+  requiredPermission
 }) => {
   const { user, profile, loading: authLoading } = useAuth()
   const { hasPermission, loading: permLoading } = usePermissions()
   const location = useLocation()
+  const role = user?.role
+  const navigate = useNavigate()
+
+  console.log("protectedRoute: Checking access for user:", user)
 
   // Initial loading (auth + permissions initialization)
   if (authLoading || permLoading) {
@@ -40,12 +44,18 @@ export const ProtectedRoute: React.FC<Props> = ({
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
-  console.log("✅ User authenticated:", user.email)
+  if (
+    role === "USER" &&
+    location.pathname === "/"
+  ) {
+    return <Navigate to="/cv-cua-toi" replace />;
+  }
+
 
   // ========================================
   // 🔐 PERMISSION-BASED ACCESS CONTROL
   // ========================================
-  
+
   // Check permission if required
   if (requiredPermission) {
     const { module, action } = requiredPermission
@@ -95,7 +105,13 @@ export const ProtectedRoute: React.FC<Props> = ({
               </Button>
               <Button
                 className="w-full bg-blue-600 hover:bg-blue-700"
-                onClick={() => window.location.href = '/dashboard'}
+                onClick={() => {
+                  if (role === "USER") {
+                    navigate("/cv-cua-toi", { replace: true })
+                  } else {
+                    navigate("/dashboard", { replace: true })
+                  }
+                }}
               >
                 Về trang chủ
               </Button>
@@ -126,8 +142,8 @@ export const ProtectedRoute: React.FC<Props> = ({
       userRole = profile.role.toUpperCase()
     }
 
-    const allowedRoles = Array.isArray(requiredRole) 
-      ? requiredRole.map(r => r.toUpperCase()) 
+    const allowedRoles = Array.isArray(requiredRole)
+      ? requiredRole.map(r => r.toUpperCase())
       : [requiredRole.toUpperCase()]
 
     console.log("🔐 Required role(s):", allowedRoles)
@@ -173,7 +189,13 @@ export const ProtectedRoute: React.FC<Props> = ({
               </Button>
               <Button
                 className="w-full bg-blue-600 hover:bg-blue-700"
-                onClick={() => window.location.href = '/dashboard'}
+                onClick={() => {
+                  if (role === "USER") {
+                    navigate("/cv-cua-toi", { replace: true })
+                  } else {
+                    navigate("/dashboard", { replace: true })
+                  }
+                }}
               >
                 Về trang chủ
               </Button>

@@ -105,9 +105,11 @@ button[class*="btn-primary"]:hover {
 button:disabled,
 button[disabled],
 .btn:disabled {
-  opacity: 0.6 !important;
-  cursor: not-allowed !important;
-  color: #FFFFFF !important;
+  opacity: 1;                  /* giữ opacity */
+  cursor: not-allowed;         /* con trỏ không bấm được */
+  color: #6b7280;              /* chữ màu xám */
+  border-color: #d1d5db;       /* gray-300, làm border mờ */
+  background-color: #f9fafb;   /* tùy chọn, giữ nền sáng */
 }
 
 button[class*="bg-primary"]:disabled,

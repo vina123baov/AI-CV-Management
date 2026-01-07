@@ -305,6 +305,19 @@ export function Sidebar() {
       label: t('nav.settings'),
       icon: Settings
     }] : []),
+
+    ...(canView('my_cv') ? [{
+      to: "/cv-cua-toi",
+      label: t('nav.my_cv'),
+      icon: FileText
+    }] : []),
+
+    ...(canView('my_interviews') ? [{
+      to: "/lich-phong-van-cua-toi",
+      label: t('nav.my_interviews'),
+      icon: Calendar
+    }] : []),
+
   ];
 
   useEffect(() => {
