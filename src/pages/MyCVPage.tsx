@@ -73,6 +73,7 @@ import { Navigate } from "react-router-dom"
 import { create } from "domain"
 import CandidateDetail from "@/components/candidates/CandidateDetail"
 import { useSearchParams } from "react-router-dom";
+import { sendInterviewInviteMail } from "@/services/email.service"
 
 const getStatusBadge = (status: string) => {
   if (status === "Mới") return <Badge variant="outline" className="text-blue-600 border-blue-600 bg-blue-50">Mới</Badge>
@@ -545,7 +546,29 @@ export function MyCVPage() {
         setCandidates(prev => [fullData as Candidate, ...prev]);
         setIsDialogOpen(false);
         resetForm();
-        alert('✅ Thêm ứng viên thành công!');
+
+        // try {
+        //   const jobTitles = jobs
+        //     .filter(j => formData.job_ids.includes(j.id))
+        //     .map(j => j.title)
+        //     .join(', ');
+
+        //   await sendInterviewInviteMail({
+        //     to: formData.email,
+        //     templateName: "candidate_cv_submitted",
+        //     data: {
+        //       full_name: formData.full_name,
+        //       email: formData.email,
+        //       job_titles: jobTitles,
+        //       submitted_at: new Date().toLocaleString("vi-VN"),
+        //       year: new Date().getFullYear()
+        //     }
+        //   });
+        // } catch (mailError) {
+        //   console.error("Send thank-you email failed:", mailError);
+        // }
+
+        alert('Thêm ứng viên thành công!');
       }
 
     } catch (err: any) {

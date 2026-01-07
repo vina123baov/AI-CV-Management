@@ -1260,16 +1260,25 @@ export function EmailManagementPage() {
 
               <div>
                 <label className="text-sm font-medium text-gray-500">Biến sử dụng</label>
+
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {viewTemplate.variables && viewTemplate.variables.length > 0 ? (
-                    viewTemplate.variables.map((v, idx) => (
-                      <Badge key={idx} variant="outline" className="font-mono">{`{{${v}}}`}</Badge>
+                  {viewTemplate.variables &&
+                    Object.keys(viewTemplate.variables).length > 0 ? (
+                    Object.keys(viewTemplate.variables).map((v) => (
+                      <Badge
+                        key={v}
+                        variant="outline"
+                        className="font-mono"
+                      >
+                        {`{{${v}}}`}
+                      </Badge>
                     ))
                   ) : (
                     <p className="text-sm text-gray-500">Không có biến</p>
                   )}
                 </div>
               </div>
+
 
               <div className="grid grid-cols-2 gap-4 pt-4 border-t">
                 <div>

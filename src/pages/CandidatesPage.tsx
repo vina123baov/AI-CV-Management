@@ -285,9 +285,9 @@ export function CandidatesPage() {
     let sourceCode = searchParams.get("source")
 
     if (!sourceCode) {
-      sourceCode = sessionStorage.getItem("source") || null
+      sourceCode = localStorage.getItem("source") || null
     } else {
-      sessionStorage.setItem("source", sourceCode)
+      localStorage.setItem("source", sourceCode)
       window.history.replaceState({}, "", window.location.pathname)
     }
 

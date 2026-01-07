@@ -22,6 +22,11 @@ import { CandidateAutoCompleteDual } from "@/components/CandidateAutoCompleteDua
 import { getInterviewStatusMap } from "@/utils/status-interview"
 import { sendInterviewInviteMail } from "@/services/email.service"
 
+const TEMPLATE_INTERVIEW_INVITE_ID = "f1f97d98-498e-4f5e-a808-e9e95c7b1041";
+const TEMPLATE_INTERVIEW_UPDATED_ID = "83fb79c2-38e3-4d62-8f07-84957a50bb7d";
+
+const CATEGORY_INTERVIEW_ID = "d5cb1d28-e314-4393-b8b8-05905a1a88a1";
+
 // --- Interfaces (Giữ nguyên của Version 2) ---
 
 interface Candidate {
@@ -29,6 +34,7 @@ interface Candidate {
   full_name: string;
   email: string;
   job_id?: string;
+  cv_candidate_jobs?: any;
   cv_jobs?: {
     id: string;
     title: string;
@@ -82,6 +88,7 @@ export function InterviewsPage() {
   const [candidates, setCandidates] = useState<any[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
+  console.log("Selected Candidate:", selectedCandidate);
   const [submitting, setSubmitting] = useState(false);
 
   // State từ V2 cho Form Create (Checkbox job)
@@ -138,6 +145,7 @@ export function InterviewsPage() {
     // Nếu trạng thái đã là các trạng thái "kết thúc", giữ nguyên
     if (
       interview.status === 'completed' ||
+      interview.status === 'confirmed' ||
       interview.status === 'cancelled' ||
       interview.status === 'reviewing' ||
       interview.status === 'pending_review' ||
@@ -167,42 +175,121 @@ export function InterviewsPage() {
   };
 
   // Logic URL Params (V2)
+  // useEffect(() => {
+  //   const initFromUrl = async () => {
+  //     const params = new URLSearchParams(window.location.search);
+  //     const createMode = params.get('create');
+  //     const candidateId = params.get('candidateId');
+
+  //     if (createMode === 'true') {
+  //       setIsDialogOpen(true);
+
+  //       if (candidateId) {
+  //         setFormData(prev => ({ ...prev, candidate_id: candidateId }));
+
+  //         const { data: candidateData } = await supabase
+  //           .from('cv_candidates')
+  //           .select(`
+  //             id, 
+  //             full_name, 
+  //             email, 
+  //             cv_jobs!job_id 
+  //               ( 
+  //                 id, 
+  //                 title, 
+  //                 level )
+  //           `)
+  //           .eq('id', candidateId)
+  //           .single();
+
+  //         if (candidateData) {
+  //           const rawCvJobs = candidateData.cv_jobs as any;
+  //           const jobData = Array.isArray(rawCvJobs) ? rawCvJobs[0] : rawCvJobs;
+
+  //           const formattedCandidate: Candidate = {
+  //             id: candidateData.id,
+  //             full_name: candidateData.full_name,
+  //             email: candidateData.email,
+  //             job_id: jobData?.id,
+  //             cv_jobs: jobData
+  //           };
+  //           setSelectedCandidate(formattedCandidate);
+  //           setFormData(prev => ({ ...prev, job_id: jobData?.id || "" }));
+  //         }
+  //       }
+  //       window.history.replaceState({}, '', '/phong-van');
+  //     }
+  //   };
+  //   initFromUrl();
+  // }, []);
+
   useEffect(() => {
     const initFromUrl = async () => {
       const params = new URLSearchParams(window.location.search);
-      const createMode = params.get('create');
-      const candidateId = params.get('candidateId');
+      const createMode = params.get("create");
+      const candidateId = params.get("candidateId");
 
-      if (createMode === 'true') {
+      if (createMode === "true") {
         setIsDialogOpen(true);
 
         if (candidateId) {
-          setFormData(prev => ({ ...prev, candidate_id: candidateId }));
+          setFormData((prev) => ({ ...prev, candidate_id: candidateId }));
 
-          const { data: candidateData } = await supabase
-            .from('cv_candidates')
-            .select(`id, full_name, email, cv_jobs!job_id ( id, title, level )`)
-            .eq('id', candidateId)
+          const { data: candidateData, error } = await supabase
+            .from("cv_candidates")
+            .select(`
+            id,
+            full_name,
+            email,
+            cv_candidate_jobs (
+              job_id,
+              cv_jobs (
+                id,
+                title,
+                level
+              )
+            )
+          `)
+            .eq("id", candidateId)
             .single();
 
+          if (error) {
+            console.error("Load candidate failed:", error);
+            return;
+          }
+
+          console.log("Loaded candidate from URL:", candidateData);
+
           if (candidateData) {
-            const rawCvJobs = candidateData.cv_jobs as any;
-            const jobData = Array.isArray(rawCvJobs) ? rawCvJobs[0] : rawCvJobs;
+            const candidateJobs = candidateData.cv_candidate_jobs ?? [];
 
             const formattedCandidate: Candidate = {
               id: candidateData.id,
               full_name: candidateData.full_name,
               email: candidateData.email,
-              job_id: jobData?.id,
-              cv_jobs: jobData
+              cv_candidate_jobs: candidateJobs,
             };
+
+            console.log("Formatted Candidate from URL:", formattedCandidate);
+
             setSelectedCandidate(formattedCandidate);
-            setFormData(prev => ({ ...prev, job_id: jobData?.id || "" }));
+
+            if (candidateJobs.length > 0 && candidateJobs[0].cv_jobs) {
+              const jobsArray = Array.isArray(candidateJobs[0].cv_jobs)
+                ? candidateJobs[0].cv_jobs[0]
+                : candidateJobs[0].cv_jobs;
+              setFormData((prev) => ({
+                ...prev,
+                job_id: jobsArray?.id || "",
+              }));
+            }
           }
         }
-        window.history.replaceState({}, '', '/phong-van');
+
+        window.history.replaceState({}, "", "/phong-van");
       }
     };
+
     initFromUrl();
   }, []);
 
@@ -237,42 +324,108 @@ export function InterviewsPage() {
     getInterviews();
   }, []);
 
-  // Load candidates và jobs
   useEffect(() => {
     async function loadFormData() {
       const { data: candidatesData } = await supabase
-        .from('cv_candidates')
-        .select('id, full_name, cv_jobs!job_id(title)')
-        .order('full_name');
+        .from("cv_candidates")
+        .select(`
+        id,
+        full_name,
+        cv_candidate_jobs (
+          job_id,
+          cv_jobs (
+            id,
+            title
+          )
+        )
+      `)
+        .order("full_name");
 
       const { data: jobsData } = await supabase
-        .from('cv_jobs')
-        .select('id, title')
-        .order('title');
+        .from("cv_jobs")
+        .select("id, title, level")
+        .order("title");
 
-      if (candidatesData) setCandidates(candidatesData);
+      console.log("Loaded candidates for form:", candidatesData);
+
+      if (candidatesData) setCandidates(candidatesData as Candidate[]);
       if (jobsData) setJobs(jobsData);
     }
+
     loadFormData();
   }, []);
 
-  // Handle candidate select
   const handleCandidateSelect = (candidate: Candidate | null) => {
+    console.log("Candidate selected trong handleCandidateSelect:", candidate);
     setSelectedCandidate(candidate);
+
     if (candidate) {
-      setFormData(prev => ({
+      const candidateJobs = candidate.cv_candidate_jobs ?? [];
+
+      setFormData((prev) => ({
         ...prev,
         candidate_id: candidate.id,
-        job_id: candidate.cv_jobs?.id || ""
+        // auto chọn job đầu tiên nếu có
+        job_id:
+          candidateJobs.length > 0
+            ? candidateJobs[0].cv_jobs.id
+            : "",
       }));
     } else {
-      setFormData(prev => ({
+      setFormData((prev) => ({
         ...prev,
         candidate_id: "",
-        job_id: ""
+        job_id: "",
       }));
     }
   };
+
+  // Load candidates và jobs
+  // useEffect(() => {
+  //   async function loadFormData() {
+  //     const { data: candidatesData } = await supabase
+  //       .from('cv_candidates')
+  //       .select(`
+  //         id, 
+  //         full_name, 
+  //         cv_candidate_jobs (
+  //           job_id,
+  //           cv_jobs (
+  //             id,
+  //             title
+  //           )
+  //         )
+  //       `)
+  //       .order('full_name');
+
+  //     const { data: jobsData } = await supabase
+  //       .from('cv_jobs')
+  //       .select('id, title')
+  //       .order('title');
+
+  //     if (candidatesData) setCandidates(candidatesData);
+  //     if (jobsData) setJobs(jobsData);
+  //   }
+  //   loadFormData();
+  // }, []);
+
+  // Handle candidate select
+  // const handleCandidateSelect = (candidate: Candidate | null) => {
+  //   setSelectedCandidate(candidate);
+  //   if (candidate) {
+  //     setFormData(prev => ({
+  //       ...prev,
+  //       candidate_id: candidate.id,
+  //       job_id: candidate.cv_jobs?.id || ""
+  //     }));
+  //   } else {
+  //     setFormData(prev => ({
+  //       ...prev,
+  //       candidate_id: "",
+  //       job_id: ""
+  //     }));
+  //   }
+  // };
 
   // Validate DateTime
   const validateInterviewDateTime = () => {
@@ -299,6 +452,130 @@ export function InterviewsPage() {
     setFormErrors(errors);
     return !errors.interview_date && !errors.interview_time && !errors.duration;
   };
+
+  // const handleSubmit = async (e: React.FormEvent) => {
+  //   e.preventDefault();
+  //   if (!validateInterviewDateTime()) return;
+
+  //   setSubmitting(true);
+
+  //   try {
+  //     const [year, month, day] = formData.interview_date.split("-");
+  //     const [hours, minutes] = formData.interview_time.split(":");
+
+  //     const interviewDate = new Date(
+  //       Number(year),
+  //       Number(month) - 1,
+  //       Number(day),
+  //       Number(hours),
+  //       Number(minutes)
+  //     );
+
+  //     const interviewData: any = {
+  //       interview_date: interviewDate.toISOString(),
+  //       interviewer: formData.interviewer,
+  //       format: formData.format,
+  //       status: "pending",
+  //       duration: formData.duration,
+  //       location: formData.location,
+  //       notes: formData.notes,
+  //       ...(formData.candidate_id && { candidate_id: formData.candidate_id }),
+  //       ...(formData.job_id && { job_id: formData.job_id }),
+  //     };
+
+  //     const { error: insertError } = await supabase
+  //       .from("cv_interviews")
+  //       .insert([interviewData]);
+
+  //     if (insertError) throw insertError;
+
+  //     if (formData.candidate_id) {
+  //       await supabase
+  //         .from("cv_candidates")
+  //         .update({ status: "Phỏng vấn" })
+  //         .eq("id", formData.candidate_id);
+  //     }
+
+  //     let candidate: { email: string; full_name: string } | null = null;
+
+  //     if (formData.candidate_id) {
+  //       const { data } = await supabase
+  //         .from("cv_candidates")
+  //         .select("email, full_name")
+  //         .eq("id", formData.candidate_id)
+  //         .single();
+
+  //       candidate = data;
+  //     }
+
+  //     if (candidate?.email) {
+  //       await sendInterviewInviteMail({
+  //         to: candidate.email,
+  //         templateName: "interview_invite_default",
+  //         data: {
+  //           fullName: candidate.full_name,
+  //           interviewTime: interviewDate.toLocaleString("vi-VN"),
+  //           format: formData.format,
+  //           location: formData.location,
+  //           interviewer: formData.interviewer,
+  //           year: new Date().getFullYear()
+  //         },
+  //       });
+  //     }
+
+  //     const { data: updatedInterviews } = await supabase
+  //       .from("cv_interviews")
+  //       .select(`
+  //       *,
+  //       cv_candidates!candidate_id (
+  //         id,
+  //         full_name,
+  //         email,
+  //         cv_jobs!job_id ( id, title )
+  //       ),
+  //       cv_jobs!job_id ( id, title )
+  //     `)
+  //       .order("interview_date", { ascending: false });
+
+  //     if (updatedInterviews) {
+  //       setInterviews(
+  //         updatedInterviews.map(i => ({
+  //           ...i,
+  //           status: getInterviewStatus(i as Interview),
+  //         })) as Interview[]
+  //       );
+  //     }
+
+  //     setFormData({
+  //       candidate_id: "",
+  //       job_id: "",
+  //       interview_date: "",
+  //       interview_time: "",
+  //       duration: "60",
+  //       location: "",
+  //       format: "Trực tiếp",
+  //       interviewer: "",
+  //       notes: "",
+  //     });
+
+  //     setFormErrors({
+  //       interview_date: "",
+  //       interview_time: "",
+  //       duration: "",
+  //     });
+
+  //     setSelectedCandidate(null);
+  //     setUseDifferentPosition(false);
+  //     setIsDialogOpen(false);
+
+  //     alert("Tạo lịch phỏng vấn thành công!");
+  //   } catch (error) {
+  //     console.error("Error creating interview:", error);
+  //     alert("Có lỗi xảy ra khi tạo lịch phỏng vấn!");
+  //   } finally {
+  //     setSubmitting(false);
+  //   }
+  // };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -355,19 +632,84 @@ export function InterviewsPage() {
         candidate = data;
       }
 
+      console.log("Candidate for email:", candidate);
+
       if (candidate?.email) {
-        await sendInterviewInviteMail({
-          to: candidate.email,
-          templateName: "interview_invite_default",
-          data: {
-            fullName: candidate.full_name,
-            interviewTime: interviewDate.toLocaleString("vi-VN"),
-            format: formData.format,
-            location: formData.location,
-            interviewer: formData.interviewer,
-            year: new Date().getFullYear()
-          },
-        });
+        const { data: emailRecord, error: emailInsertError } = await supabase
+          .from("cv_emails")
+          .insert([
+            {
+              template_id: TEMPLATE_INTERVIEW_INVITE_ID,
+              candidate_id: formData.candidate_id,
+              job_id: formData.job_id,
+              sender_email: "hr@yourcompany.com",
+              recipient_email: candidate.email,
+              recipient_name: candidate.full_name,
+              subject: "Thư mời phỏng vấn",
+              is_template_based: true,
+              composition_type: "template",
+              status: "pending",
+              scheduled_at: interviewDate.toISOString(),
+              template_variables: {
+                fullName: candidate.full_name,
+                interviewTime: interviewDate.toLocaleString("vi-VN"),
+                format: formData.format,
+                location: formData.location,
+                interviewer: formData.interviewer,
+                year: new Date().getFullYear(),
+              },
+              body: JSON.stringify({
+                to: candidate.email,
+                template_name: "interview_invite_default",
+                data: {
+                  fullName: candidate.full_name,
+                  interviewTime: interviewDate.toLocaleString("vi-VN"),
+                  format: formData.format,
+                  location: formData.location,
+                  interviewer: formData.interviewer,
+                  year: new Date().getFullYear(),
+                },
+              }),
+            },
+          ])
+          .select()
+          .single();
+
+        if (emailInsertError) console.error("Error inserting email record:", emailInsertError);
+
+        try {
+          await sendInterviewInviteMail({
+            to: candidate.email,
+            categoryId: CATEGORY_INTERVIEW_ID, 
+            action: "create",
+            data: {
+              fullName: candidate.full_name,
+              interviewTime: interviewDate.toLocaleString("vi-VN"),
+              format: formData.format,
+              location: formData.location,
+              interviewer: formData.interviewer,
+              year: new Date().getFullYear(),
+            },
+          });
+
+          await supabase
+            .from("cv_emails")
+            .update({
+              status: "sent",
+              sent_at: new Date().toISOString(),
+            })
+            .eq("id", emailRecord.id);
+
+        } catch (mailError: any) {
+          await supabase
+            .from("cv_emails")
+            .update({
+              status: "failed",
+              error_message: mailError?.message ?? "Unknown error",
+            })
+            .eq("id", emailRecord.id);
+          throw mailError;
+        }
       }
 
       const { data: updatedInterviews } = await supabase
@@ -386,7 +728,7 @@ export function InterviewsPage() {
 
       if (updatedInterviews) {
         setInterviews(
-          updatedInterviews.map(i => ({
+          updatedInterviews.map((i) => ({
             ...i,
             status: getInterviewStatus(i as Interview),
           })) as Interview[]
@@ -429,7 +771,6 @@ export function InterviewsPage() {
     setIsDetailDialogOpen(true);
   };
 
-  // Logic Kết thúc sớm (Giống V1 - chuyển sang Đang đánh giá)
   const handleEndInterview = async (interview: Interview) => {
     if (!confirm(`Bạn có chắc muốn kết thúc sớm buổi phỏng vấn với ${interview.cv_candidates?.full_name}?`)) {
       return;
@@ -468,8 +809,6 @@ export function InterviewsPage() {
         .from('cv_interviews')
         .update({
           status: 'in_progress',
-          // Có thể cập nhật thời gian bắt đầu thực tế nếu cần
-          // actual_start_time: new Date().toISOString()
         })
         .eq('id', interview.id);
 
@@ -527,33 +866,6 @@ export function InterviewsPage() {
     }
   };
 
-  // const handleDelete = async (interview: Interview) => {
-  //   if (!confirm(`Bạn có chắc muốn hủy lịch phỏng vấn với ${interview.cv_candidates?.full_name}?`)) {
-  //     return;
-  //   }
-
-  //   setSubmitting(true);
-  //   try {
-  //     const { error } = await supabase
-  //       .from('cv_interviews')
-  //       .update({ status: 'cancelled' })
-  //       .eq('id', interview.id);
-
-  //     if (error) throw error;
-
-  //     setInterviews(prev => prev.map(i =>
-  //       i.id === interview.id ? { ...i, status: 'cancelled' } : i
-  //     ));
-
-  //     alert('Đã hủy lịch phỏng vấn thành công!');
-  //   } catch (error) {
-  //     console.error('Error cancelling interview:', error);
-  //     alert('Có lỗi xảy ra khi hủy lịch phỏng vấn!');
-  //   } finally {
-  //     setSubmitting(false);
-  //   }
-  // };
-
   const handleDelete = async (interview: Interview) => {
     if (
       !confirm(
@@ -580,7 +892,8 @@ export function InterviewsPage() {
         try {
           await sendInterviewInviteMail({
             to: candidate.email,
-            templateName: "interview_cancelled",
+            categoryId: CATEGORY_INTERVIEW_ID, 
+            action: "cancel",
             data: {
               fullName: candidate.full_name,
               interviewTime: new Date(interview.interview_date).toLocaleString("vi-VN"),
@@ -696,7 +1009,8 @@ export function InterviewsPage() {
         try {
           await sendInterviewInviteMail({
             to: candidate.email,
-            templateName: "interview_invite_updated",
+            categoryId: CATEGORY_INTERVIEW_ID, 
+            action: "edit",
             data: {
               fullName: candidate.full_name,
               interviewTime: interviewDateTime.toLocaleString("vi-VN"),
@@ -1075,25 +1389,22 @@ export function InterviewsPage() {
                           {/* ✅ MERGED UI: Ẩn các thao tác nếu đã Hoàn thành HOẶC Đã hủy */}
                           {interview.status !== 'completed' && interview.status !== 'cancelled' && (
                             <>
-                              {/* ✅ Phỏng vấn ngay - KHÔNG CÓ ICON */}
-                              {interview.status === 'pending' && (
-                                <>
-                                  <DropdownMenuItem
-                                    className="text-green-600 font-medium"
-                                    onClick={() => handleStartInterviewNow(interview)}
-                                    disabled={submitting}
-                                  >
-                                    Phỏng vấn ngay
-                                  </DropdownMenuItem>
-
-                                  {/* ✅ Chỉnh sửa - KHÔNG CÓ ICON */}
-                                  <DropdownMenuItem onClick={() => handleEditClick(interview)}>
-                                    Chỉnh sửa
-                                  </DropdownMenuItem>
-                                </>
+                              {(interview.status === 'pending' || interview.status === 'confirmed') && (
+                                <DropdownMenuItem
+                                  className="text-green-600 font-medium"
+                                  onClick={() => handleStartInterviewNow(interview)}
+                                  disabled={submitting}
+                                >
+                                  Phỏng vấn ngay
+                                </DropdownMenuItem>
                               )}
 
-                              {/* Kết thúc sớm theo logic V1 (Chuyển thành Đang đánh giá) */}
+                              {interview.status === 'pending' && (
+                                <DropdownMenuItem onClick={() => handleEditClick(interview)}>
+                                  Chỉnh sửa
+                                </DropdownMenuItem>
+                              )}
+
                               {interview.status === 'in_progress' && (
                                 <DropdownMenuItem
                                   className="text-orange-600"
@@ -1181,7 +1492,7 @@ export function InterviewsPage() {
                   )}
                 </div>
 
-                <div className="space-y-2">
+                {/* <div className="space-y-2">
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <Briefcase className="w-4 h-4" /> Vị trí ứng tuyển <span className="text-red-500">*</span>
                   </label>
@@ -1215,6 +1526,114 @@ export function InterviewsPage() {
                       <SelectTrigger className="bg-white"><SelectValue placeholder="Chọn vị trí ứng tuyển" /></SelectTrigger>
                       <SelectContent className="bg-white" style={{ zIndex: 1000001 }}>
                         {jobs.map((job) => (<SelectItem key={job.id} value={job.id}>{job.title}</SelectItem>))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div> */}
+
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <Briefcase className="w-4 h-4" />
+                    Vị trí phỏng vấn <span className="text-red-500">*</span>
+                  </label>
+
+                  {(selectedCandidate?.cv_candidate_jobs?.length ?? 0) > 0 ? (
+                    <div className="space-y-3">
+
+                      {!useDifferentPosition && (
+                        <>
+                          <div className="p-3 bg-blue-50 border border-blue-200 rounded-md space-y-2">
+                            <p className="text-sm font-medium text-blue-800">
+                              Các vị trí ứng viên đã ứng tuyển:
+                            </p>
+
+                            <ul className="list-disc pl-5 text-sm text-blue-900">
+                              {selectedCandidate?.cv_candidate_jobs.map((cj: any) => (
+                                <li key={cj.job_id}>{cj.cv_jobs?.title} - {cj.cv_jobs?.level}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <Select
+                            value={formData.job_id}
+                            onValueChange={(value) =>
+                              setFormData((prev) => ({ ...prev, job_id: value }))
+                            }
+                            required
+                          >
+                            <SelectTrigger className="bg-white">
+                              <SelectValue placeholder="Chọn vị trí phỏng vấn" />
+                            </SelectTrigger>
+                            <SelectContent className="bg-white" style={{ zIndex: 1000001 }}>
+                              {selectedCandidate?.cv_candidate_jobs.map((cj: any) => (
+                                <SelectItem key={cj.job_id} value={cj.cv_jobs.id}>
+                                  {cj.cv_jobs.title} - {cj.cv_jobs.level}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </>
+                      )}
+
+                      <div className="flex items-center space-x-2">
+                        <input
+                          type="checkbox"
+                          id="useDifferentPosition"
+                          checked={useDifferentPosition}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setUseDifferentPosition(checked);
+
+                            setFormData((prev) => ({ ...prev, job_id: "" }));
+                          }}
+                          className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <label
+                          htmlFor="useDifferentPosition"
+                          className="text-sm text-gray-700"
+                        >
+                          Phỏng vấn cho vị trí khác
+                        </label>
+                      </div>
+
+                      {useDifferentPosition && (
+                        <Select
+                          value={formData.job_id}
+                          onValueChange={(value) =>
+                            setFormData((prev) => ({ ...prev, job_id: value }))
+                          }
+                          required
+                        >
+                          <SelectTrigger className="bg-white">
+                            <SelectValue placeholder="Chọn vị trí khác" />
+                          </SelectTrigger>
+                          <SelectContent className="bg-white" style={{ zIndex: 1000001 }}>
+                            {jobs.map((job) => (
+                              <SelectItem key={job.id} value={job.id}>
+                                {job.title} - {job.level}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </div>
+                  ) : (
+                    <Select
+                      value={formData.job_id}
+                      onValueChange={(value) =>
+                        setFormData((prev) => ({ ...prev, job_id: value }))
+                      }
+                      required
+                    >
+                      <SelectTrigger className="bg-white">
+                        <SelectValue placeholder="Chọn vị trí phỏng vấn" />
+                      </SelectTrigger>
+                      <SelectContent className="bg-white" style={{ zIndex: 1000001 }}>
+                        {jobs.map((job) => (
+                          <SelectItem key={job.id} value={job.id}>
+                            {job.title} - {job.level}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   )}

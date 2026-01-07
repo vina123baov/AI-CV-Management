@@ -2,5 +2,6 @@ from pydantic import BaseModel
 
 class SendEmailByTemplateRequest(BaseModel):
     to: str
-    template_name: str
+    category_id: str
+    action: str
     data: dict

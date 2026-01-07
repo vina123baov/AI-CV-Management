@@ -1,17 +1,17 @@
 import { useEffect, useRef } from "react"
 
 type Props = {
-  value: string
-  onChange: (html: string) => void
+    value: string
+    onChange: (html: string) => void
 }
 
 export function LockedTemplateEditor({ value, onChange }: Props) {
-  const ref = useRef<HTMLDivElement>(null)
-  const initialized = useRef(false)
+    const ref = useRef<HTMLDivElement>(null)
+    const initialized = useRef(false)
 
-  const highlight = (html: string) =>
-    html.replace(/{{\s*[\w]+\s*}}/g, match =>
-      `<span 
+    const highlight = (html: string) =>
+        html.replace(/{{\s*[\w]+\s*}}/g, match =>
+            `<span 
         contenteditable="false"
         data-var="true"
         style="
@@ -22,31 +22,33 @@ export function LockedTemplateEditor({ value, onChange }: Props) {
           color:#111827;
         "
       >${match}</span>`
+        )
+
+    useEffect(() => {
+        if (!initialized.current && ref.current) {
+            ref.current.innerHTML = highlight(value)
+            initialized.current = true
+        }
+    }, [value])
+
+    return (
+        <div
+            ref={ref}
+            contentEditable
+            className="border rounded-md p-3 min-h-[260px] text-sm focus:outline-none"
+            suppressContentEditableWarning
+            onInput={() => {
+                if (!ref.current) return
+
+                const html = ref.current.innerHTML
+
+                const cleanHtml = html.replace(
+                    /<span[^>]*data-var="true"[^>]*>(.*?)<\/span>/g,
+                    "$1"
+                )
+
+                onChange(cleanHtml)
+            }}
+        />
     )
-
-  // ✅ set HTML 1 lần khi mở dialog
-  useEffect(() => {
-    if (!initialized.current && ref.current) {
-      ref.current.innerHTML = highlight(value)
-      initialized.current = true
-    }
-  }, [value])
-
-  return (
-    <div
-      ref={ref}
-      contentEditable
-      className="border rounded-md p-3 min-h-[260px] text-sm focus:outline-none"
-      suppressContentEditableWarning
-      onInput={() => {
-        if (!ref.current) return
-
-        // 🔥 LẤY HTML, KHÔNG PHẢI TEXT
-        const html = ref.current.innerHTML
-
-        // 🔐 đảm bảo span biến không bị strip
-        onChange(html)
-      }}
-    />
-  )
 }
