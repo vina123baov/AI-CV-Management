@@ -84,6 +84,8 @@ const getStatusBadge = (status: string) => {
   return <Badge variant="secondary">{status}</Badge>
 }
 
+const CATEGORY_INTERVIEW_ID = "061d5122-69af-42f9-a1c6-86bc912d06d7";
+
 interface Candidate {
   id: string;
   created_at: string;
@@ -547,26 +549,27 @@ export function MyCVPage() {
         setIsDialogOpen(false);
         resetForm();
 
-        // try {
-        //   const jobTitles = jobs
-        //     .filter(j => formData.job_ids.includes(j.id))
-        //     .map(j => j.title)
-        //     .join(', ');
+        try {
+          const jobTitles = jobs
+            .filter(j => formData.job_ids.includes(j.id))
+            .map(j => j.title)
+            .join(', ');
 
-        //   await sendInterviewInviteMail({
-        //     to: formData.email,
-        //     templateName: "candidate_cv_submitted",
-        //     data: {
-        //       full_name: formData.full_name,
-        //       email: formData.email,
-        //       job_titles: jobTitles,
-        //       submitted_at: new Date().toLocaleString("vi-VN"),
-        //       year: new Date().getFullYear()
-        //     }
-        //   });
-        // } catch (mailError) {
-        //   console.error("Send thank-you email failed:", mailError);
-        // }
+          await sendInterviewInviteMail({
+            to: formData.email,
+            categoryId: CATEGORY_INTERVIEW_ID,
+            action: "create",
+            data: {
+              full_name: formData.full_name,
+              email: formData.email,
+              job_titles: jobTitles,
+              submitted_at: new Date().toLocaleString("vi-VN"),
+              year: new Date().getFullYear()
+            }
+          });
+        } catch (mailError) {
+          console.error("Send thank-you email failed:", mailError);
+        }
 
         alert('Thêm ứng viên thành công!');
       }
@@ -1053,8 +1056,8 @@ export function MyCVPage() {
                       <p className="text-sm text-gray-600 mb-2">
                         Kéo thả file CV vào đây hoặc click để chọn
                       </p>
-                      <Button variant="outline" size="sm" type="button">
-                        Chọn file
+                      <Button variant="outline" size="sm" type="button" asChild>
+                        <span>Tải lên CV của bạn</span>
                       </Button>
                       <p className="text-xs text-gray-500 mt-2">
                         Hỗ trợ: PDF, DOCX, TXT (tối đa 5MB)

@@ -2,7 +2,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Search, Plus, Mail, Send, TrendingUp, Clock, FileText, Eye, Filter, Sparkles, Users, CheckCircle, AlertCircle, RefreshCw, PenBoxIcon } from 'lucide-react'
+import { Search, Plus, Mail, Send, TrendingUp, Clock, FileText, Eye, Filter, Sparkles, Users, CheckCircle, AlertCircle, RefreshCw, PenBoxIcon, Star, Copy } from 'lucide-react'
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -42,6 +42,8 @@ interface EmailTemplate {
   usage_count?: number
   created_at?: string
   email_categories: EmailCategory | null
+  action?: string
+  is_active?: boolean
 }
 
 const getCategoryBadge = (category: string) => {
@@ -57,6 +59,24 @@ const getCategoryBadge = (category: string) => {
   return (
     <Badge variant="outline" className={colors[category] || 'bg-gray-50 text-gray-700'}>
       {category}
+    </Badge>
+  )
+}
+
+const getActionBadge = (action: string) => {
+  const colors: Record<string, string> = {
+    'create': 'bg-purple-50 text-purple-700 border-purple-200',
+    'edit': 'bg-orange-50 text-orange-700 border-orange-200',
+    'cancel': 'bg-red-50 text-red-700 border-red-200',
+    'confirm': 'bg-blue-50 text-blue-700 border-blue-200',
+    'reminder': 'bg-yellow-50 text-yellow-700 border-yellow-200',
+    'reschedule': 'bg-green-50 text-green-700 border-green-200',
+    'complete': 'bg-blue-50 text-blue-700 border-blue-200',
+    'other': 'bg-gray-50 text-gray-700 border-gray-200'
+  }
+  return (
+    <Badge variant="outline" className={colors[action] || 'bg-gray-50 text-gray-700'}>
+      {action}
     </Badge>
   )
 }
@@ -87,6 +107,8 @@ export function EmailManagementPage() {
   const [isSaving, setIsSaving] = useState(false)
   const [emailSendingStatus, setEmailSendingStatus] = useState<{ [key: string]: 'idle' | 'sending' | 'success' | 'error' }>({})
 
+  const [isLoading, setIsLoading] = useState(false);
+
   const [composeForm, setComposeForm] = useState({
     candidate_id: '',
     template_id: '',
@@ -115,12 +137,23 @@ export function EmailManagementPage() {
 
   const [subject, setSubject] = useState("")
   const [body, setBody] = useState("")
+  const [templateName, setTemplateName] = useState("")
+
+  const [confirmDefault, setConfirmDefault] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplate | null>(null);
 
   useEffect(() => {
     fetchData()
     checkApiKeyStatus()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (editingTemplate) {
+      setTemplateName(editingTemplate.name)
+      setSubject(editingTemplate.subject)
+      setBody(editingTemplate.body)
+    }
+  }, [editingTemplate])
 
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
@@ -234,9 +267,30 @@ export function EmailManagementPage() {
       return
     }
 
+    if (!templateName.trim()) {
+      alert("Tên template không được để trống")
+      return
+    }
+
+    if (templateName.length > 255) {
+      alert("Tên template chỉ 255 kí tự")
+      return
+    }
+
+    if (!subject.trim()) {
+      alert("Tiêu đề không được để trống")
+      return
+    }
+
+    if (subject.length > 255) {
+      alert("Tiêu đề chỉ 255 kí tự")
+      return
+    }
+
     const { error } = await supabase
       .from("cv_email_templates")
       .update({
+        name: templateName,
         subject,
         body,
         updated_at: new Date().toISOString()
@@ -657,6 +711,90 @@ export function EmailManagementPage() {
     return counts
   }
 
+  const handleSetDefault = (t: any) => {
+    setSelectedTemplate(t);
+    setConfirmDefault(true); // mở dialog confirm
+  };
+
+  const confirmSetDefault = async () => {
+    if (!selectedTemplate) return;
+
+    try {
+      await supabase
+        .from("cv_email_templates")
+        .update({ is_default: false })
+        .eq("category_id", selectedTemplate.category_id)
+        .eq("action", selectedTemplate.action);
+
+      await supabase
+        .from("cv_email_templates")
+        .update({ is_default: true })
+        .eq("id", selectedTemplate.id);
+
+      setTemplates((prev) =>
+        prev.map((temp) => {
+          if (
+            temp.category_id === selectedTemplate.category_id &&
+            temp.action === selectedTemplate.action
+          ) {
+            return {
+              ...temp,
+              is_default: temp.id === selectedTemplate.id,
+            };
+          }
+          return temp;
+        })
+      );
+
+      setConfirmDefault(false);
+      setSelectedTemplate(null);
+    } catch (error) {
+      console.error("Lỗi khi đặt template mặc định:", error);
+    }
+  };
+
+  const handleCopyTemplate = async (template: EmailTemplate) => {
+    try {
+      setIsLoading(true);
+
+      const { data, error } = await supabase
+        .from("cv_email_templates")
+        .insert([
+          {
+            category_id: template.category_id,
+            name: `(Copy) ${template.name}`,
+            subject: template.subject,
+            body: template.body,
+            variables: template.variables,
+            is_default: false,
+            is_active: template.is_active,
+            usage_count: 0,
+            action: template.action,
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setTemplates((prev) => [...prev, data]);
+      fetchTemplates();
+
+    } catch (err) {
+      console.error("Lỗi khi nhân bản template:", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  {
+    isLoading && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
+        <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    )
+  }
+
   const categoryCounts = getCategoryCounts()
 
   return (
@@ -892,49 +1030,99 @@ export function EmailManagementPage() {
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredTemplates.map((template) => (
-                <Card key={template.id} className="border hover:shadow-lg transition-shadow bg-white">
-                  <CardContent className="pt-6">
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-2">
-                          <h4 className="font-semibold text-base">{template.name}</h4>
+                <Card
+                  key={template.id}
+                  className="group relative rounded-2xl border bg-white transition-all duration-200 hover:-translate-y-1 hover:shadow-xl"
+                >
+                  <CardContent className="p-5 flex flex-col h-full">
+                    <div className="flex items-center justify-between mb-4 min-h-[48px]">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 truncate min-w-0">
+                          <h4
+                            className="font-semibold text-base text-gray-900 truncate min-w-0"
+                            title={template.name}
+                          >
+                            {template.name}
+                          </h4>
+
                           {template.is_default && (
-                            <>
-                              <span className="text-xs">⭐</span>
-                              <span className="text-xs text-gray-500">Mặc định</span>
-                            </>
+                            <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap rounded-full bg-yellow-50 px-2 py-0.5 text-xs font-medium text-yellow-700 border border-yellow-200">
+                              ⭐ Mặc định
+                            </span>
                           )}
                         </div>
-                        {getCategoryBadge(template.email_categories?.name || 'General')}
+
+                        <div className="flex items-center gap-2 mt-1">
+                          {getCategoryBadge(template.email_categories?.name || "General")}
+                          {getActionBadge(template?.action || "other")}
+                        </div>
                       </div>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setViewTemplate(template)}>
+
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100"
+                        onClick={() => setViewTemplate(template)}
+                      >
                         <Eye className="h-4 w-4" />
                       </Button>
                     </div>
 
-                    <p className="text-sm text-gray-600 mb-4 line-clamp-2">{template.subject}</p>
+                    <p className="text-sm text-gray-600 mb-4 line-clamp-2 min-h-[3rem]">
+                      {template.subject}
+                    </p>
 
-                    <div className="flex items-center justify-between text-xs text-gray-500 mb-4">
-                      <span>{template.variables?.length || 0} biến</span>
-                      <span>Đã dùng {template.usage_count || 0} lần</span>
+                    <div className="flex items-center justify-between text-xs text-gray-500 mb-5 min-h-[20px]">
+                      <span className="flex items-center gap-1">
+                        🧩 {Object.keys(template.variables || {}).length} biến
+                      </span>
+                      <span className="flex items-center gap-1">
+                        📤 {template.usage_count || 0} lần sử dụng
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <Button
-                        className="bg-blue-600 hover:bg-blue-700 text-white"
-                        onClick={() => handleUseTemplate(template)}
-                      >
-                        <Send className="mr-2 h-4 w-4" />
-                        Sử dụng Template
-                      </Button>
+                    <div className="flex flex-col gap-2 mt-auto w-full">
+                      <div className="flex gap-3 w-full">
+                        <Button
+                          className="flex-1 bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+                          onClick={() => handleUseTemplate(template)}
+                        >
+                          <Send className="mr-2 h-4 w-4" />
+                          Sử dụng
+                        </Button>
 
-                      <Button
-                        className="bg-blue-600 hover:bg-blue-700 text-white"
-                        onClick={() => handleEditTemplate(template)}
-                      >
-                        <PenBoxIcon className="mr-2 h-4 w-4" />
-                        Chỉnh sửa Template
-                      </Button>
+                        <Button
+                          variant="outline"
+                          className="flex-1 border-gray-300 text-gray-700 hover:bg-gray-50"
+                          onClick={() => handleEditTemplate(template)}
+                        >
+                          <PenBoxIcon className="mr-2 h-4 w-4" />
+                          Chỉnh sửa
+                        </Button>
+                      </div>
+
+                      <div className="flex gap-3 w-full">
+                        {!template.is_default && (
+                          <Button
+                            variant="outline"
+                            className="flex-1 !border-yellow-400 !text-yellow-700 hover:!bg-yellow-50"
+                            onClick={() => handleSetDefault(template)}
+                          >
+                            <Star className="mr-2 h-4 w-4" />
+                            Đặt mặc định
+                          </Button>
+                        )}
+
+                        <Button
+                          variant="outline"
+                          className="flex-1 border-gray-300 text-gray-700 hover:bg-gray-50"
+                          onClick={() => handleCopyTemplate(template)}
+                          disabled={isLoading}
+                        >
+                          <Copy className="mr-2 h-4 w-4" />
+                          Nhân bản
+                        </Button>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -954,6 +1142,27 @@ export function EmailManagementPage() {
         <div className="text-center py-12">
           <p className="text-gray-500">Thống kê - Đang phát triển</p>
         </div>
+      )}
+
+      {confirmDefault && (
+        <Dialog open={confirmDefault} onOpenChange={setConfirmDefault}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Xác nhận đặt mặc định</DialogTitle>
+            </DialogHeader>
+            <p className="mt-2 text-sm text-gray-600">
+              Bạn có chắc muốn đặt template này làm mặc định cho cùng category & action? Template mặc định cũ sẽ bị bỏ mặc định.
+            </p>
+            <DialogFooter className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmDefault(false)}>
+                Hủy
+              </Button>
+              <Button className="!bg-yellow-600 hover:!bg-yellow-700 !text-white" onClick={confirmSetDefault}>
+                Xác nhận
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Compose Email Dialog */}
@@ -1368,6 +1577,7 @@ export function EmailManagementPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Edit Template Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -1379,7 +1589,11 @@ export function EmailManagementPage() {
 
               <div>
                 <label className="text-sm font-medium">Tên template</label>
-                <Input value={editingTemplate.name} disabled />
+                <Input
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  placeholder="Nhập tên template"
+                />
               </div>
 
               <div>

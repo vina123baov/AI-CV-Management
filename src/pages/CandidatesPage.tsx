@@ -418,6 +418,7 @@ export function CandidatesPage() {
 
       console.log('=== BẮT ĐẦU PARSE CV ===');
       const parsed = await parseCV(file);
+
       console.log('=== KẾT QUẢ PARSE ===', parsed);
 
       setParsedData(parsed);
@@ -500,6 +501,36 @@ export function CandidatesPage() {
         console.log('❌ Không tìm thấy Skills');
       }
 
+      if (parsed.positions && parsed.positions.length > 0) {
+        const matchedJobs = jobs.filter(job => {
+          const titleMatch = parsed.positions && parsed.positions.some(pos =>
+            job.title.toLowerCase().includes(pos.toLowerCase())
+          );
+
+          // 🔒 FIX LEVEL
+          if (parsed.level) {
+            const jobLevel = job.level?.toLowerCase() || job.title.toLowerCase();
+
+            return (
+              titleMatch &&
+              jobLevel.includes(parsed.level.toLowerCase())
+            );
+          }
+
+          return titleMatch;
+        });
+
+        if (matchedJobs.length > 0) {
+          const jobIds = matchedJobs.map(j => j.id);
+          handleInputChange('job_ids', jobIds);
+
+          foundInfo.push(
+            `📌 Vị trí: ${matchedJobs.map(j => j.title).join(', ')}`
+          );
+          filledCount++;
+        }
+      }
+
       console.log('=== TỔNG KẾT ===');
       console.log(`Đã điền: ${filledCount}/8 trường`);
 
@@ -529,6 +560,21 @@ export function CandidatesPage() {
   const handleRemoveFile = () => {
     setSelectedFile(null);
     setParsedData(null);
+  };
+
+  const deepSanitize = (obj: any): any => {
+    if (typeof obj === "string") {
+      return obj.replace(/\u0000/g, "").trim();
+    }
+    if (Array.isArray(obj)) {
+      return obj.map(deepSanitize);
+    }
+    if (typeof obj === "object" && obj !== null) {
+      return Object.fromEntries(
+        Object.entries(obj).map(([k, v]) => [k, deepSanitize(v)])
+      );
+    }
+    return obj;
   };
 
   const handleSubmit = async () => {
@@ -566,7 +612,8 @@ export function CandidatesPage() {
 
         cvUrl = publicUrlData.publicUrl;
         cvFileName = selectedFile.name;
-        parsedCV = parsedData;
+        // parsedCV = parsedData;
+        parsedCV = parsedData ? deepSanitize(parsedData) : null;
       }
 
       const { data: profile, error: profileError } = await supabase
@@ -644,7 +691,19 @@ export function CandidatesPage() {
         cv_candidate_skills (
           cv_skills ( id, name, category )
         ),
-        cv_sources ( id, code, channel )
+        cv_sources ( id, code, channel ),
+        created_by_profile:cv_profiles!cv_candidates_created_by_fkey (
+          id,
+          full_name,
+          email,
+          role
+        ),
+        updated_by_profile:cv_profiles!cv_candidates_updated_by_fkey (
+          id,
+          full_name,
+          email,
+          role
+        )
       `)
         .eq('id', candidate.id)
         .single();
@@ -681,6 +740,8 @@ export function CandidatesPage() {
 
       const profileId = profile.id;
 
+      console.log('Cập nhật ứng viên ID:', editCandidate.id);
+
       const { error: updateError } = await supabase
         .from('cv_candidates')
         .update({
@@ -715,7 +776,19 @@ export function CandidatesPage() {
           cv_candidate_skills (
             cv_skills ( id, name, category )
           ),
-          cv_sources ( id, code, channel )
+          cv_sources ( id, code, channel ),
+          created_by_profile:cv_profiles!cv_candidates_created_by_fkey (
+            id,
+            full_name,
+            email,
+            role
+          ),
+          updated_by_profile:cv_profiles!cv_candidates_updated_by_fkey (
+            id,
+            full_name,
+            email,
+            role
+          )
         `)
         .eq('id', editCandidate.id)
         .single();
@@ -774,7 +847,30 @@ export function CandidatesPage() {
     try {
       const { data, error } = await supabase
         .from('cv_candidates')
-        .select('id, full_name, cv_url, cv_file_name, created_at')
+        // .select('id, full_name, cv_url, cv_file_name, created_at')
+        .select(`
+          *,
+          cv_candidate_jobs (
+            job_id,
+            cv_jobs ( id, title, level )
+          ),
+          cv_candidate_skills (
+            cv_skills ( id, name, category )
+          ),
+          cv_sources ( id, code, channel ),
+          created_by_profile:cv_profiles!cv_candidates_created_by_fkey (
+            id,
+            full_name,
+            email,
+            role
+          ),
+          updated_by_profile:cv_profiles!cv_candidates_updated_by_fkey (
+            id,
+            full_name,
+            email,
+            role
+          )
+        `)
         .eq('id', candidate.id)
         .single();
 
@@ -1279,8 +1375,8 @@ export function CandidatesPage() {
                       <p className="text-sm text-gray-600 mb-2">
                         Kéo thả file CV vào đây hoặc click để chọn
                       </p>
-                      <Button variant="outline" size="sm" type="button">
-                        Chọn file
+                      <Button variant="outline" size="sm" type="button" asChild>
+                        <span>Chọn file</span>
                       </Button>
                       <p className="text-xs text-gray-500 mt-2">
                         Hỗ trợ: PDF, DOCX, TXT (tối đa 5MB)
@@ -1528,7 +1624,7 @@ export function CandidatesPage() {
       <Dialog open={!!editCandidate || isLoadingEdit} onOpenChange={() => { setEditCandidate(null); resetForm(); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Chỉnh sửa thông tin cá nhân và CV của tôi</DialogTitle>
+            <DialogTitle>Chỉnh sửa thông tin cá nhân và CV</DialogTitle>
           </DialogHeader>
           {isLoadingEdit ? (
             <div className="text-center py-12">

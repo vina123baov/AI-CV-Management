@@ -632,14 +632,29 @@ export function InterviewsPage() {
         candidate = data;
       }
 
-      console.log("Candidate for email:", candidate);
-
       if (candidate?.email) {
+
+        const { data: templates, error: templateError } = await supabase
+          .from("cv_email_templates")
+          .select("*")
+          .eq("category_id", CATEGORY_INTERVIEW_ID)
+          .eq("action", "create")
+          .eq("is_default", true)
+          .eq("is_active", true)
+          .limit(1);
+
+        if (templateError || !templates || templates.length === 0) {
+          console.error("No default template found", templateError);
+          throw new Error("Không tìm thấy template email mặc định");
+        }
+
+        const template = templates[0];
+
         const { data: emailRecord, error: emailInsertError } = await supabase
           .from("cv_emails")
           .insert([
             {
-              template_id: TEMPLATE_INTERVIEW_INVITE_ID,
+              template_id: template.id,
               candidate_id: formData.candidate_id,
               job_id: formData.job_id,
               sender_email: "hr@yourcompany.com",
@@ -660,7 +675,8 @@ export function InterviewsPage() {
               },
               body: JSON.stringify({
                 to: candidate.email,
-                template_name: "interview_invite_default",
+                category_id: CATEGORY_INTERVIEW_ID,
+                action: "create",
                 data: {
                   fullName: candidate.full_name,
                   interviewTime: interviewDate.toLocaleString("vi-VN"),
@@ -680,7 +696,7 @@ export function InterviewsPage() {
         try {
           await sendInterviewInviteMail({
             to: candidate.email,
-            categoryId: CATEGORY_INTERVIEW_ID, 
+            categoryId: CATEGORY_INTERVIEW_ID,
             action: "create",
             data: {
               fullName: candidate.full_name,
@@ -892,7 +908,7 @@ export function InterviewsPage() {
         try {
           await sendInterviewInviteMail({
             to: candidate.email,
-            categoryId: CATEGORY_INTERVIEW_ID, 
+            categoryId: CATEGORY_INTERVIEW_ID,
             action: "cancel",
             data: {
               fullName: candidate.full_name,
@@ -1009,7 +1025,7 @@ export function InterviewsPage() {
         try {
           await sendInterviewInviteMail({
             to: candidate.email,
-            categoryId: CATEGORY_INTERVIEW_ID, 
+            categoryId: CATEGORY_INTERVIEW_ID,
             action: "edit",
             data: {
               fullName: candidate.full_name,
