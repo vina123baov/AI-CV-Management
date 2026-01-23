@@ -279,6 +279,12 @@ export function Sidebar() {
       label: t('nav.email'),
       icon: Mail
     }] : []),
+
+    ...(canView('category_settings') ? [{
+      to: "/cai-dat-danh-muc",
+      label: "Cài đặt danh mục",
+      icon: Filter
+    }] : []),
     
     ...(canView('users') ? [{
       to: "/nguoi-dung",

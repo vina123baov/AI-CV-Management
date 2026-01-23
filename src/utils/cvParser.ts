@@ -2,6 +2,8 @@
 // Kết hợp tính năng tốt nhất từ cvParser.ts, cvParserService.ts, advancedCVParser.ts
 
 import mammoth from 'mammoth';
+import { normalizeHeader, normalizeText } from './normalize';
+import { extractIntentText, extractLevel, extractPositionsFromText } from './extractIntentText';
 
 // ==================== TYPES & INTERFACES ====================
 
@@ -167,152 +169,120 @@ async function parseTXT(file: File): Promise<string> {
   }
 }
 
-// ==================== AI BACKEND INTEGRATION ====================
+function isValidEducation(text?: string): boolean {
+  if (!text) return false;
 
-function extractIntentText(text: string): string {
-  if (!text) return '';
+  const lower = text.toLowerCase();
 
-  const normalized = text.replace(/\r\n/g, '\n');
-  const lines = normalized.split('\n');
+  // dấu hiệu học vấn thật
+  const eduKeywords = [
+    'đại học',
+    'cao đẳng',
+    'trung cấp',
+    'university',
+    'college',
+    'bachelor',
+    'master',
+    'gpa',
+    'chuyên ngành',
+    'khoa',
+    'niên khóa',
+  ];
 
-  const ALLOWED_HEADERS = [
+  // dấu hiệu objective trá hình
+  const objectiveSignals = [
+    'mong muốn',
+    'ứng tuyển',
+    'mục tiêu',
     'career objective',
-    'objective',
-    'professional summary',
-    'summary',
-    'profile',
-    'mục tiêu nghề nghiệp',
-    'tóm tắt',
-    'giới thiệu',
+    'seeking',
   ];
 
-  const STOP_HEADERS = [
-    'skills',
-    'technical skills',
-    'experience',
-    'work experience',
-    'projects',
-    'education',
-    'certifications',
-    'kỹ năng',
-    'kinh nghiệm',
-    'dự án',
-    'học vấn',
+  if (objectiveSignals.some(k => lower.includes(k))) {
+    return false;
+  }
+
+  return eduKeywords.some(k => lower.includes(k));
+}
+
+function extractEducationLoose(text: string): string | undefined {
+  if (!text) return;
+
+  // normalize unicode spacing
+  const normalized = text
+    .replace(/\s+/g, ' ')
+    .replace(/•/g, '\n')
+    .replace(/\r\n/g, '\n');
+
+  const lines = normalized
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  const EDU_START = [
+    'đại học',
+    'cao đẳng',
+    'university',
+    'college',
+    'học viện',
   ];
 
-  let collecting = false;
+  const EDU_CONTINUE = [
+    'chuyên ngành',
+    'major',
+    'field',
+    'kỹ thuật',
+    'software',
+    'information',
+    'công nghệ',
+  ];
+
+  const EDU_STOP = [
+    'có kiến thức',
+    'có kinh nghiệm',
+    'thành thạo',
+    'sử dụng',
+    'lập trình',
+    'framework',
+    'java',
+    'react',
+    'node',
+    'html',
+    'css',
+    'javascript',
+  ];
+
   const collected: string[] = [];
+  let started = false;
 
   for (const line of lines) {
-    const lower = line.toLowerCase().trim();
+    const lower = line.toLowerCase();
 
-    if (ALLOWED_HEADERS.some(h => lower.startsWith(h))) {
-      collecting = true;
+    if (!started) {
+      if (EDU_START.some(k => lower.includes(k))) {
+        started = true;
+        collected.push(line);
+      }
       continue;
     }
 
-    if (STOP_HEADERS.some(h => lower.startsWith(h))) {
+    // 🚨 STOP NGỮ NGHĨA
+    if (EDU_STOP.some(k => lower.includes(k))) {
       break;
     }
 
-    if (collecting) {
+    // chỉ cho phép dòng liên quan học vấn
+    if (
+      EDU_CONTINUE.some(k => lower.includes(k)) ||
+      /\d{4}/.test(lower)
+    ) {
       collected.push(line);
+    } else {
+      break;
     }
   }
 
-  // 🔥 FALLBACK: nếu không có header → lấy 15 dòng đầu
-  if (collected.length === 0) {
-    return lines
-      .slice(0, 15)
-      .join(' ')
-      .toLowerCase();
-  }
-
-  return collected.join(' ');
-}
-
-function extractPositionsFromText(text: string): string[] {
-  if (!text) return [];
-
-  const normalized = text.toLowerCase();
-  const positions = new Set<string>();
-
-  const RULES: { regex: RegExp; value: string }[] = [
-    { regex: /frontend/, value: 'Frontend Developer' },
-    { regex: /backend/, value: 'Backend Developer' },
-    { regex: /full\s*stack/, value: 'Fullstack Developer' },
-    { regex: /react/, value: 'Frontend Developer' },
-    { regex: /vue/, value: 'Frontend Developer' },
-    { regex: /angular/, value: 'Frontend Developer' },
-    { regex: /node(\.js)?/, value: 'Backend Developer' },
-    { regex: /java|spring/, value: 'Backend Developer' },
-    { regex: /php|laravel/, value: 'Backend Developer' },
-    { regex: /python|django|flask/, value: 'Backend Developer' },
-    { regex: /mobile|android|ios/, value: 'Mobile Developer' },
-    { regex: /thực\s*tập\s*sinh|intern/i, value: 'Intern Developer' },
-    { regex: /lập\s*trình\s*viên|developer/i, value: 'Software Developer' },
-  ];
-
-  for (const rule of RULES) {
-    if (rule.regex.test(normalized)) {
-      positions.add(rule.value);
-    }
-  }
-
-  return Array.from(positions);
-}
-
-function extractLevel(
-  text: string
-): 'Intern' | 'Junior' | 'Mid' | 'Senior' | 'Lead' | null {
-  if (!text) return null;
-
-  const t = text.toLowerCase();
-
-  const RULES: { regex: RegExp; level: 'Intern' | 'Junior' | 'Mid' | 'Senior' | 'Lead' }[] = [
-    {
-      regex: /(senior|sr\b|lead)\s+(frontend|backend|full\s*stack|software|web)?\s*(developer|engineer)/,
-      level: 'Senior',
-    },
-    {
-      regex: /(frontend|backend|full\s*stack|software|web)?\s*(developer|engineer)\s+(senior|sr\b|lead)/,
-      level: 'Senior',
-    },
-
-    {
-      regex: /(mid|middle)\s+(frontend|backend|full\s*stack|software|web)?\s*(developer|engineer)/,
-      level: 'Mid',
-    },
-    {
-      regex: /(frontend|backend|full\s*stack|software|web)?\s*(developer|engineer)\s+(mid|middle)/,
-      level: 'Mid',
-    },
-
-    {
-      regex: /(junior|jr\b|fresher)\s+(frontend|backend|full\s*stack|software|web)?\s*(developer|engineer)/,
-      level: 'Junior',
-    },
-    {
-      regex: /(frontend|backend|full\s*stack|software|web)?\s*(developer|engineer)\s+(junior|jr\b|fresher)/,
-      level: 'Junior',
-    },
-    {
-      regex: /(frontend|backend|full\s*stack|software|web)?\s*(developer|engineer)\s+(lead)/,
-      level: 'Lead',
-    },
-    {
-      regex: /(intern|thực\s*tập)\s+(developer|engineer)/,
-      level: 'Intern',
-    },
-  ];
-
-  for (const rule of RULES) {
-    if (rule.regex.test(t)) {
-      return rule.level;
-    }
-  }
-
-  return null;
+  return collected.length ? collected.join('\n') : undefined;
 }
 
 // ✅ IMPROVED: Better error handling và retry logic
@@ -384,12 +354,9 @@ async function extractInfoWithAI(file: File, retryCount = 0): Promise<ParsedCV> 
     parsedCV.extractedFields = extractedFields;
     parsedCV.parseQuality = calculateParseQuality(extractedFields.length);
 
-    // ===== ✅ NEW: ADD POSITIONS (KHÔNG ẢNH HƯỞNG LOGIC CŨ) =====
     const combinedText =
       `${parsedCV.fullText || ''} ${parsedCV.summary || ''} ${parsedCV.experience || ''}`;
 
-    // const intentText = extractIntentText(combinedText);
-    // parsedCV.positions = extractPositionsFromText(intentText);
     const intentText = extractIntentText(combinedText);
     parsedCV.positions = extractPositionsFromText(intentText);
     parsedCV.level = extractLevel(intentText);
@@ -1092,11 +1059,6 @@ export async function parseCV(file: File): Promise<ParsedCV> {
 
       const aiResult = await extractInfoWithAI(file);
 
-      // if (!aiResult.positions || aiResult.positions.length === 0) {
-      //   const intentText = extractIntentText(aiResult.fullText || '');
-      //   aiResult.positions = extractPositionsFromText(intentText);
-      // }
-
       if (!aiResult.positions || aiResult.positions.length === 0) {
         const intentText = extractIntentText(aiResult.fullText || '');
         aiResult.positions = extractPositionsFromText(intentText);
@@ -1107,6 +1069,22 @@ export async function parseCV(file: File): Promise<ParsedCV> {
       const missingCritical = criticalFields.filter(
         field => !aiResult[field as keyof ParsedCV]
       );
+
+      if (!isValidEducation(aiResult.education)) {
+        console.log('⚠️ Education AI không đáng tin, dùng heuristic');
+
+        const fullText =
+          aiResult.fullText ||
+          (fileType.endsWith('pdf') ? await parsePDF(file) : '');
+
+        const edu = extractEducationLoose(fullText);
+
+        if (edu) {
+          aiResult.education = edu;
+        } else {
+          aiResult.education = undefined;
+        }
+      }
 
       if (missingCritical.length <= 1 && aiResult.parseQuality !== 'poor') {
         console.log('✅ AI parsing successful with good quality');
@@ -1129,7 +1107,6 @@ export async function parseCV(file: File): Promise<ParsedCV> {
       console.log('🔄 Falling back to regex parsing...');
     }
 
-    // ===== STEP 2: REGEX =====
     console.log('\n📝 Step 2: Using Regex Parsing...');
 
     let text = '';
@@ -1146,8 +1123,6 @@ export async function parseCV(file: File): Promise<ParsedCV> {
 
     const result = extractInfoWithRegex(text);
 
-    // const intentText = extractIntentText(text);
-    // result.positions = extractPositionsFromText(intentText);
     const intentText = extractIntentText(text);
     result.positions = extractPositionsFromText(intentText);
     result.level = extractLevel(intentText);

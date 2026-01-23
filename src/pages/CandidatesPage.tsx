@@ -304,11 +304,10 @@ export function CandidatesPage() {
       const { data, error } = await supabase
         .from('cv_jobs')
         .select('id, title, level, department, description, requirements, benefits, mandatory_requirements, job_type, work_location, location')
-        .order('title');
+        .order('title')
+        .eq('status', 'published');
 
       if (data) {
-        console.log('Fetched jobs with full data:', data.length, 'jobs');
-        console.log('Sample job data:', data[0]);
         setJobs(data);
       }
       if (error) {
@@ -401,6 +400,21 @@ export function CandidatesPage() {
   };
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    setFormData({
+      full_name: '',
+      email: '',
+      phone_number: '',
+      job_ids: [],
+      address: '',
+      experience: '',
+      education: '',
+      university: '',
+      status: 'Mới',
+      source: '',
+      source_id: '',
+      skills: []
+    });
+
     const file = event.target.files?.[0];
     if (!file) return;
 
@@ -1494,7 +1508,7 @@ export function CandidatesPage() {
             >
               Hủy
             </Button>
-            <Button className="flex-1 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleSubmit} disabled={isSaving}>
+            <Button className="flex-1 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleSubmit} disabled={isSaving || formData.job_ids.length === 0 || (jobs.some(job => formData.job_ids.includes(job.id) && job.mandatory_requirements) && !mandatoryRequirementsMet)}>
               {isSaving ? (
                 <>Đang lưu...</>
               ) : (

@@ -52,12 +52,16 @@ import { supabase } from "@/lib/supabaseClient"
 
 const getStatusBadge = (status: string) => {
   switch (status) {
-    case "Đã đăng":
-      return <Badge className="bg-blue-600 text-white hover:bg-blue-700 border-0">{status}</Badge>
-    case "Bản nháp":
-      return <Badge className="bg-gray-200 text-gray-700 border border-gray-300 hover:bg-gray-300">{status}</Badge>
-    case "Đã đóng":
-      return <Badge className="bg-red-100 text-red-700 border border-red-200 hover:bg-red-200">{status}</Badge>
+    case "published":
+      return <Badge className="bg-blue-600 text-white hover:bg-blue-700 border-0">Đã đăng</Badge>
+    case "draft":
+      return <Badge className="bg-gray-200 text-gray-700 border border-gray-300 hover:bg-gray-300">Bản nháp</Badge>
+    case "closed":
+      return <Badge className="bg-red-100 text-red-700 border border-red-200 hover:bg-red-200">Đã đóng</Badge>
+    case "paused":
+      return <Badge className="bg-yellow-100 text-yellow-700 border border-yellow-200 hover:bg-yellow-200">Tạm dừng</Badge>
+    case "archived":
+      return <Badge className="bg-purple-100 text-purple-700 border border-purple-200 hover:bg-purple-200">Đã lưu trữ</Badge>
     default:
       return <Badge variant="secondary">{status}</Badge>
   }
@@ -98,9 +102,9 @@ async function generateJobDescriptionAI(data: {
 }) {
   try {
     console.log('🎯 Calling backend to generate job description...');
-    
+
     const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8001';
-    
+
     const response = await fetch(`${API_URL}/api/generate-job-description`, {
       method: 'POST',
       headers: {
@@ -154,9 +158,9 @@ async function generateInterviewQuestionsAI(data: {
       department: data.department,
       level: data.level
     });
-    
+
     const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8001';
-    
+
     const response = await fetch(`${API_URL}/api/generate-interview-questions`, {
       method: 'POST',
       headers: {
@@ -193,14 +197,14 @@ async function generateInterviewQuestionsAI(data: {
 
 export function JobsPage() {
   const { t, i18n } = useTranslation();
-  
+
   // ==================== STATE MANAGEMENT ====================
-  
+
   // Job list states
   const [jobs, setJobs] = useState<Job[]>([]);
   const [totalCandidatesCount, setTotalCandidatesCount] = useState(0);
   const [loading, setLoading] = useState(true);
-  
+
   // Dialog states
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
@@ -217,7 +221,7 @@ export function JobsPage() {
     work_location: '',
     level: 'Mid-level',
     job_type: 'Full-time',
-    status: 'Bản nháp',
+    status: 'published',
     description: '',
     requirements: '',
     benefits: '',
@@ -228,16 +232,16 @@ export function JobsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [generatingAI, setGeneratingAI] = useState(false);
   const [aiLanguage, setAiLanguage] = useState('vietnamese');
-  
+
   // Filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [departmentFilter, setDepartmentFilter] = useState('all');
-  
+
   // Selected job and actions
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  
+
   // ✅ THÊM STATE CHO DANH SÁCH ỨNG VIÊN
   const [jobCandidates, setJobCandidates] = useState<any[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
@@ -260,7 +264,7 @@ export function JobsPage() {
       .from('cv_jobs')
       .select('*, cv_candidates(count)')
       .order('created_at', { ascending: false });
-    
+
     if (jobsData) {
       setJobs(jobsData as Job[]);
     }
@@ -281,14 +285,14 @@ export function JobsPage() {
 
     setLoading(false);
   }
-   // ✅ THÊM HÀM MỚI - Fetch candidates cho một job cụ thể
+  // ✅ THÊM HÀM MỚI - Fetch candidates cho một job cụ thể
   async function fetchJobCandidates(jobId: string) {
     setLoadingCandidates(true);
-  
+
     try {
-    const { data, error } = await supabase
-      .from('cv_candidates')
-      .select(`
+      const { data, error } = await supabase
+        .from('cv_candidates')
+        .select(`
         id,
         full_name,
         email,
@@ -309,25 +313,25 @@ export function JobsPage() {
           )
         )
       `)
-      .eq('job_id', jobId)
-      .order('created_at', { ascending: false });
+        .eq('job_id', jobId)
+        .order('created_at', { ascending: false });
 
-    if (data) {
-      console.log(`✅ Tìm thấy ${data.length} ứng viên cho job này`);
-      setJobCandidates(data);
+      if (data) {
+        console.log(`✅ Tìm thấy ${data.length} ứng viên cho job này`);
+        setJobCandidates(data);
+      }
+
+      if (error) {
+        console.error('Error fetching job candidates:', error);
+        alert('❌ Không thể tải danh sách ứng viên');
+      }
+    } catch (err) {
+      console.error('Error:', err);
+      alert('❌ Có lỗi xảy ra khi tải danh sách ứng viên');
+    } finally {
+      setLoadingCandidates(false);
     }
-    
-    if (error) {
-      console.error('Error fetching job candidates:', error);
-      alert('❌ Không thể tải danh sách ứng viên');
-    }
-  } catch (err) {
-    console.error('Error:', err);
-    alert('❌ Có lỗi xảy ra khi tải danh sách ứng viên');
-  } finally {
-    setLoadingCandidates(false);
   }
-}
   // ==================== FORM HANDLERS ====================
 
   const handleInputChange = (field: string, value: string) => {
@@ -371,7 +375,7 @@ export function JobsPage() {
       }));
 
       setActiveTab('manual');
-      
+
       alert('✅ Đã tạo gợi ý JD với AI thành công! Vui lòng kiểm tra và chỉnh sửa nếu cần.');
     } catch (error: any) {
       console.error('AI Generation error:', error);
@@ -386,7 +390,7 @@ export function JobsPage() {
    */
   const handleGenerateAIQuestions = async (job: Job) => {
     console.log('🎯 Starting interview questions generation for:', job.title);
-    
+
     setSelectedJob(job);
     setIsAIQuestionsDialogOpen(true);
     setGeneratingQuestions(true);
@@ -394,7 +398,7 @@ export function JobsPage() {
 
     try {
       console.log('📤 Calling AI service with job data...');
-      
+
       // Call AI service with comprehensive job information
       const result = await generateInterviewQuestionsAI({
         job_id: job.id,
@@ -411,17 +415,17 @@ export function JobsPage() {
 
       console.log('✅ Questions received from AI');
       setAiQuestions(result.questions);
-      
+
     } catch (error: any) {
       console.error('❌ Error generating AI questions:', error);
-      
+
       // User-friendly error message
       const errorMessage = `Không thể tạo câu hỏi: ${error.message || 'Vui lòng thử lại sau'}`;
       alert(`❌ ${errorMessage}`);
-      
+
       // Set fallback message in dialog
       setAiQuestions(`# ❌ Lỗi tạo câu hỏi\n\n${errorMessage}\n\nVui lòng thử lại hoặc liên hệ quản trị viên nếu lỗi tiếp tục xảy ra.`);
-      
+
     } finally {
       setGeneratingQuestions(false);
       console.log('🏁 Interview questions generation process completed');
@@ -436,7 +440,7 @@ export function JobsPage() {
       alert('⚠️ Không có câu hỏi để sao chép');
       return;
     }
-    
+
     navigator.clipboard.writeText(aiQuestions)
       .then(() => {
         alert('✅ Đã sao chép câu hỏi vào clipboard!');
@@ -533,7 +537,7 @@ export function JobsPage() {
     setSelectedJob(job);
     setIsViewDialogOpen(true);
   };
-// ✅ THÊM HANDLER MỚI
+  // ✅ THÊM HANDLER MỚI
   const handleViewCandidates = async (job: Job) => {
     console.log('📋 Xem danh sách ứng viên cho:', job.title);
     setSelectedJob(job);
@@ -701,51 +705,51 @@ export function JobsPage() {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <Card className="border-blue-100 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-gray-700">Tổng JDs</CardTitle>
-              <div className="h-10 w-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                <FileText className="h-5 w-5 text-blue-600"/>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-gray-900">{totalJobs}</div>
-              <p className="text-xs text-green-600 flex items-center gap-1">
-                <span>+2</span>
-                <span className="text-gray-500">so với tháng trước</span>
-              </p>
-            </CardContent>
-          </Card>
+        <Card className="border-blue-100 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-gray-700">Tổng JDs</CardTitle>
+            <div className="h-10 w-10 rounded-lg bg-blue-100 flex items-center justify-center">
+              <FileText className="h-5 w-5 text-blue-600" />
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-gray-900">{totalJobs}</div>
+            <p className="text-xs text-green-600 flex items-center gap-1">
+              <span>+2</span>
+              <span className="text-gray-500">so với tháng trước</span>
+            </p>
+          </CardContent>
+        </Card>
 
-          <Card className="border-green-100 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-gray-700">JDs đang mở</CardTitle>
-              <div className="h-10 w-10 rounded-lg bg-green-100 flex items-center justify-center">
-                <CheckCircle className="h-5 w-5 text-green-600"/>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-gray-900">{openJobs}</div>
-              <p className="text-xs text-green-600 flex items-center gap-1">
-                <span>+50%</span>
-              </p>
-            </CardContent>
-          </Card>
+        <Card className="border-green-100 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-gray-700">JDs đang mở</CardTitle>
+            <div className="h-10 w-10 rounded-lg bg-green-100 flex items-center justify-center">
+              <CheckCircle className="h-5 w-5 text-green-600" />
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-gray-900">{openJobs}</div>
+            <p className="text-xs text-green-600 flex items-center gap-1">
+              <span>+50%</span>
+            </p>
+          </CardContent>
+        </Card>
 
-          <Card className="border-purple-100 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-gray-700">Tổng ứng viên</CardTitle>
-              <div className="h-10 w-10 rounded-lg bg-purple-100 flex items-center justify-center">
-                <Users className="h-5 w-5 text-purple-600"/>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-gray-900">{totalCandidatesCount}</div>
-              <p className="text-xs text-gray-500">+0</p>
-            </CardContent>
-          </Card>
+        <Card className="border-purple-100 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-gray-700">Tổng ứng viên</CardTitle>
+            <div className="h-10 w-10 rounded-lg bg-purple-100 flex items-center justify-center">
+              <Users className="h-5 w-5 text-purple-600" />
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-gray-900">{totalCandidatesCount}</div>
+            <p className="text-xs text-gray-500">+0</p>
+          </CardContent>
+        </Card>
 
-        </div>
+      </div>
 
       {/* Jobs Table */}
       <Card className="shadow-sm">
@@ -756,8 +760,8 @@ export function JobsPage() {
           <div className="flex items-center gap-4 mb-4">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4" />
-              <Input 
-                placeholder="Tìm kiếm theo tiêu đề, phòng ban, vị trí..." 
+              <Input
+                placeholder="Tìm kiếm theo tiêu đề, phòng ban, vị trí..."
                 className="pl-10 border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -769,9 +773,11 @@ export function JobsPage() {
               </SelectTrigger>
               <SelectContent className="min-w-[180px] bg-white z-50 shadow-lg border border-gray-200" align="start" sideOffset={4}>
                 <SelectItem value="all">Tất cả</SelectItem>
-                <SelectItem value="Đã đăng">Đã xuất bản</SelectItem>
-                <SelectItem value="Bản nháp">Bản nháp</SelectItem>
-                <SelectItem value="Đã đóng">Đã đóng</SelectItem>
+                <SelectItem value="published">Đã đăng</SelectItem>
+                <SelectItem value="paused">Tạm ngưng</SelectItem>
+                <SelectItem value="closed">Đã đóng</SelectItem>
+                <SelectItem value="draft">Bản nháp</SelectItem>
+                <SelectItem value="archived">Lưu trữ</SelectItem>
               </SelectContent>
             </Select>
             <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
@@ -846,11 +852,7 @@ export function JobsPage() {
                               <Users className="mr-2 h-4 w-4 text-blue-600" />
                               <span>Xem ứng viên ({job.cv_candidates[0]?.count || 0})</span>
                             </DropdownMenuItem>
-  
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(job)}>
-                              <Edit className="mr-2 h-4 w-4 text-gray-600" />
-                              <span>Chỉnh sửa</span>
-                            </DropdownMenuItem>
+
                             <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(job)}>
                               <Edit className="mr-2 h-4 w-4 text-gray-600" />
                               <span>Chỉnh sửa</span>
@@ -900,22 +902,20 @@ export function JobsPage() {
           <div className="flex gap-2 mt-4">
             <button
               onClick={() => setActiveTab('ai')}
-              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium transition-colors ${
-                activeTab === 'ai'
-                  ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
+              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium transition-colors ${activeTab === 'ai'
+                ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
             >
               <Sparkles className="w-4 h-4" />
               AI Generate
             </button>
             <button
               onClick={() => setActiveTab('manual')}
-              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium transition-colors ${
-                activeTab === 'manual'
-                  ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
+              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium transition-colors ${activeTab === 'manual'
+                ? 'bg-blue-50 text-blue-600 border-2 border-blue-200'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
             >
               <PenTool className="w-4 h-4" />
               Manual
@@ -1148,9 +1148,11 @@ export function JobsPage() {
                         <SelectValue placeholder="Bản nháp" />
                       </SelectTrigger>
                       <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Bản nháp">Bản nháp</SelectItem>
-                        <SelectItem value="Đã đăng">Đã đăng</SelectItem>
-                        <SelectItem value="Đã đóng">Đã đóng</SelectItem>
+                        <SelectItem value="published">Đã đăng</SelectItem>
+                        <SelectItem value="paused">Tạm ngưng</SelectItem>
+                        <SelectItem value="closed">Đã đóng</SelectItem>
+                        <SelectItem value="draft">Bản nháp</SelectItem>
+                        <SelectItem value="archived">Lưu trữ</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -1249,7 +1251,7 @@ export function JobsPage() {
               <Badge variant="outline">{selectedJob?.level}</Badge>
             </div>
           </DialogHeader>
-          
+
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
               <div>
@@ -1269,8 +1271,8 @@ export function JobsPage() {
               <div>
                 <p className="text-sm text-gray-600">Ứng viên</p>
                 <p className="font-medium">
-                  {selectedJob?.cv_candidates && selectedJob.cv_candidates[0] 
-                    ? selectedJob.cv_candidates[0].count 
+                  {selectedJob?.cv_candidates && selectedJob.cv_candidates[0]
+                    ? selectedJob.cv_candidates[0].count
                     : 0}
                 </p>
               </div>
@@ -1314,194 +1316,194 @@ export function JobsPage() {
           </div>
         </DialogContent>
       </Dialog>
-{/* ==================== ✅ NEW DIALOG - DANH SÁCH ỨNG VIÊN ==================== */}
-<Dialog open={isCandidatesDialogOpen} onOpenChange={setIsCandidatesDialogOpen}>
-  <DialogContent className="max-w-[98vw] w-[98vw] max-h-[90vh] overflow-y-auto">
-    <DialogHeader>
-      <div className="flex items-center justify-between">
-        <div>
-          <DialogTitle className="text-xl font-bold flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-600" />
-            Danh sách ứng viên
-          </DialogTitle>
-          {selectedJob && (
-            <p className="text-sm text-gray-600 mt-1">
-              {selectedJob.title} • {selectedJob.department} • {selectedJob.level}
-            </p>
-          )}
-        </div>
-        <Badge className="bg-blue-100 text-blue-700 text-lg px-3 py-1">
-          {jobCandidates.length} ứng viên
-        </Badge>
-      </div>
-    </DialogHeader>
-    
-    <div className="space-y-4 mt-4">
-      {loadingCandidates ? (
-        // Loading State
-        <div className="flex flex-col items-center justify-center py-16">
-          <div className="relative">
-            <div className="w-16 h-16 border-4 border-blue-200 rounded-full" />
-            <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin absolute top-0 left-0" />
+      {/* ==================== ✅ NEW DIALOG - DANH SÁCH ỨNG VIÊN ==================== */}
+      <Dialog open={isCandidatesDialogOpen} onOpenChange={setIsCandidatesDialogOpen}>
+        <DialogContent className="max-w-[98vw] w-[98vw] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <DialogTitle className="text-xl font-bold flex items-center gap-2">
+                  <Users className="w-5 h-5 text-blue-600" />
+                  Danh sách ứng viên
+                </DialogTitle>
+                {selectedJob && (
+                  <p className="text-sm text-gray-600 mt-1">
+                    {selectedJob.title} • {selectedJob.department} • {selectedJob.level}
+                  </p>
+                )}
+              </div>
+              <Badge className="bg-blue-100 text-blue-700 text-lg px-3 py-1">
+                {jobCandidates.length} ứng viên
+              </Badge>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 mt-4">
+            {loadingCandidates ? (
+              // Loading State
+              <div className="flex flex-col items-center justify-center py-16">
+                <div className="relative">
+                  <div className="w-16 h-16 border-4 border-blue-200 rounded-full" />
+                  <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin absolute top-0 left-0" />
+                </div>
+                <p className="text-gray-600 mt-6 font-medium">Đang tải danh sách ứng viên...</p>
+              </div>
+            ) : jobCandidates.length === 0 ? (
+              // Empty State
+              <div className="text-center py-16">
+                <Users className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+                <h3 className="text-lg font-medium text-gray-900 mb-2">
+                  Chưa có ứng viên nào
+                </h3>
+                <p className="text-sm text-gray-500">
+                  Vị trí này chưa nhận được hồ sơ ứng tuyển nào
+                </p>
+              </div>
+            ) : (
+              // Candidates Table
+              <div className="border rounded-lg overflow-hidden">
+                <Table>
+                  <TableHeader className="bg-gray-50">
+                    <TableRow>
+                      <TableHead className="font-semibold">Ứng viên</TableHead>
+                      <TableHead className="font-semibold">Liên hệ</TableHead>
+                      <TableHead className="font-semibold">Trạng thái</TableHead>
+                      <TableHead className="font-semibold">Kỹ năng</TableHead>
+                      <TableHead className="font-semibold">Ngày ứng tuyển</TableHead>
+                      <TableHead className="text-right font-semibold">Hành động</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {jobCandidates.map((candidate) => (
+                      <TableRow key={candidate.id} className="hover:bg-gray-50">
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-semibold">
+                              {candidate.full_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="font-medium text-gray-900">{candidate.full_name}</div>
+                              <div className="text-sm text-gray-500">
+                                {candidate.university || 'N/A'}
+                              </div>
+                            </div>
+                          </div>
+                        </TableCell>
+
+                        <TableCell>
+                          <div className="text-sm">
+                            <div className="text-gray-900">{candidate.email}</div>
+                            <div className="text-gray-500">{candidate.phone_number || 'N/A'}</div>
+                          </div>
+                        </TableCell>
+
+                        <TableCell>
+                          <Badge className={
+                            candidate.status === 'Chấp nhận' ? 'bg-green-100 text-green-700' :
+                              candidate.status === 'Từ chối' ? 'bg-red-100 text-red-700' :
+                                candidate.status === 'Phỏng vấn' ? 'bg-purple-100 text-purple-700' :
+                                  candidate.status === 'Sàng lọc' ? 'bg-yellow-100 text-yellow-700' :
+                                    'bg-blue-100 text-blue-700'
+                          }>
+                            {candidate.status}
+                          </Badge>
+                        </TableCell>
+
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1 max-w-[200px]">
+                            {candidate.cv_candidate_skills?.slice(0, 3).map((item: any, idx: number) => (
+                              <Badge key={idx} variant="outline" className="text-xs">
+                                {item.cv_skills.name}
+                              </Badge>
+                            ))}
+                            {candidate.cv_candidate_skills && candidate.cv_candidate_skills.length > 3 && (
+                              <Badge variant="outline" className="text-xs">
+                                +{candidate.cv_candidate_skills.length - 3}
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="text-sm text-gray-600">
+                          {new Date(candidate.created_at).toLocaleDateString('vi-VN')}
+                        </TableCell>
+
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            {candidate.cv_url && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => window.open(candidate.cv_url, '_blank')}
+                              >
+                                <FileText className="w-4 h-4 mr-1" />
+                                CV
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+            {/* Footer Actions */}
+            <div className="flex justify-between items-center pt-4 border-t">
+              <div className="text-sm text-gray-600">
+                Tổng cộng: <span className="font-semibold">{jobCandidates.length}</span> ứng viên
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    // Export to CSV
+                    const csvContent = [
+                      ['Họ tên', 'Email', 'SĐT', 'Trạng thái', 'Ngày ứng tuyển'].join(','),
+                      ...jobCandidates.map(c =>
+                        [
+                          c.full_name,
+                          c.email,
+                          c.phone_number || '',
+                          c.status,
+                          new Date(c.created_at).toLocaleDateString('vi-VN')
+                        ].join(',')
+                      )
+                    ].join('\n');
+
+                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `candidates_${selectedJob?.title}_${Date.now()}.csv`;
+                    link.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  <FileText className="w-4 h-4 mr-2" />
+                  Xuất CSV
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setIsCandidatesDialogOpen(false);
+                    setJobCandidates([]);
+                  }}
+                >
+                  Đóng
+                </Button>
+              </div>
+            </div>
           </div>
-          <p className="text-gray-600 mt-6 font-medium">Đang tải danh sách ứng viên...</p>
-        </div>
-      ) : jobCandidates.length === 0 ? (
-        // Empty State
-        <div className="text-center py-16">
-          <Users className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-          <h3 className="text-lg font-medium text-gray-900 mb-2">
-            Chưa có ứng viên nào
-          </h3>
-          <p className="text-sm text-gray-500">
-            Vị trí này chưa nhận được hồ sơ ứng tuyển nào
-          </p>
-        </div>
-      ) : (
-        // Candidates Table
-        <div className="border rounded-lg overflow-hidden">
-          <Table>
-            <TableHeader className="bg-gray-50">
-              <TableRow>
-                <TableHead className="font-semibold">Ứng viên</TableHead>
-                <TableHead className="font-semibold">Liên hệ</TableHead>
-                <TableHead className="font-semibold">Trạng thái</TableHead>
-                <TableHead className="font-semibold">Kỹ năng</TableHead>
-                <TableHead className="font-semibold">Ngày ứng tuyển</TableHead>
-                <TableHead className="text-right font-semibold">Hành động</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {jobCandidates.map((candidate) => (
-                <TableRow key={candidate.id} className="hover:bg-gray-50">
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-semibold">
-                        {candidate.full_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
-                      </div>
-                      <div>
-                        <div className="font-medium text-gray-900">{candidate.full_name}</div>
-                        <div className="text-sm text-gray-500">
-                          {candidate.university || 'N/A'}
-                        </div>
-                      </div>
-                    </div>
-                  </TableCell>
-                  
-                  <TableCell>
-                    <div className="text-sm">
-                      <div className="text-gray-900">{candidate.email}</div>
-                      <div className="text-gray-500">{candidate.phone_number || 'N/A'}</div>
-                    </div>
-                  </TableCell>
-                  
-                  <TableCell>
-                    <Badge className={
-                      candidate.status === 'Chấp nhận' ? 'bg-green-100 text-green-700' :
-                      candidate.status === 'Từ chối' ? 'bg-red-100 text-red-700' :
-                      candidate.status === 'Phỏng vấn' ? 'bg-purple-100 text-purple-700' :
-                      candidate.status === 'Sàng lọc' ? 'bg-yellow-100 text-yellow-700' :
-                      'bg-blue-100 text-blue-700'
-                    }>
-                      {candidate.status}
-                    </Badge>
-                  </TableCell>
-                  
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1 max-w-[200px]">
-                      {candidate.cv_candidate_skills?.slice(0, 3).map((item: any, idx: number) => (
-                        <Badge key={idx} variant="outline" className="text-xs">
-                          {item.cv_skills.name}
-                        </Badge>
-                      ))}
-                      {candidate.cv_candidate_skills && candidate.cv_candidate_skills.length > 3 && (
-                        <Badge variant="outline" className="text-xs">
-                          +{candidate.cv_candidate_skills.length - 3}
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  
-                  <TableCell className="text-sm text-gray-600">
-                    {new Date(candidate.created_at).toLocaleDateString('vi-VN')}
-                  </TableCell>
-                  
-                  <TableCell className="text-right">
-  <div className="flex items-center justify-end gap-2">
-    {candidate.cv_url && (
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => window.open(candidate.cv_url, '_blank')}
-      >
-        <FileText className="w-4 h-4 mr-1" />
-        CV
-      </Button>
-    )}
-  </div>
-</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    )}
-      {/* Footer Actions */}
-      <div className="flex justify-between items-center pt-4 border-t">
-        <div className="text-sm text-gray-600">
-          Tổng cộng: <span className="font-semibold">{jobCandidates.length}</span> ứng viên
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              // Export to CSV
-              const csvContent = [
-                ['Họ tên', 'Email', 'SĐT', 'Trạng thái', 'Ngày ứng tuyển'].join(','),
-                ...jobCandidates.map(c => 
-                  [
-                    c.full_name,
-                    c.email,
-                    c.phone_number || '',
-                    c.status,
-                    new Date(c.created_at).toLocaleDateString('vi-VN')
-                  ].join(',')
-                )
-              ].join('\n');
-              
-              const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-              const url = URL.createObjectURL(blob);
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = `candidates_${selectedJob?.title}_${Date.now()}.csv`;
-              link.click();
-              URL.revokeObjectURL(url);
-            }}
-          >
-            <FileText className="w-4 h-4 mr-2" />
-            Xuất CSV
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setIsCandidatesDialogOpen(false);
-              setJobCandidates([]);
-            }}
-          >
-            Đóng
-          </Button>
-        </div>
-      </div>
-    </div>
-  </DialogContent>
-</Dialog>
+        </DialogContent>
+      </Dialog>
       {/* Dialog Chỉnh sửa */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">Chỉnh sửa Job Description</DialogTitle>
           </DialogHeader>
-          
+
           {editFormData && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -1594,9 +1596,11 @@ export function JobsPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                      <SelectItem value="Bản nháp">Bản nháp</SelectItem>
-                      <SelectItem value="Đã đăng">Đã đăng</SelectItem>
-                      <SelectItem value="Đã đóng">Đã đóng</SelectItem>
+                      <SelectItem value="published">Đã đăng</SelectItem>
+                      <SelectItem value="paused">Tạm ngưng</SelectItem>
+                      <SelectItem value="closed">Đã đóng</SelectItem>
+                      <SelectItem value="draft">Bản nháp</SelectItem>
+                      <SelectItem value="archived">Lưu trữ</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1683,11 +1687,11 @@ export function JobsPage() {
                   </p>
                 )}
               </div>
-              
+
               {/* Language selector - only show before generating */}
               {!generatingQuestions && !aiQuestions && (
-                <Select 
-                  value={aiQuestionLanguage} 
+                <Select
+                  value={aiQuestionLanguage}
                   onValueChange={(val) => setAiQuestionLanguage(val as 'vietnamese' | 'english')}
                 >
                   <SelectTrigger className="w-[140px]">
@@ -1700,7 +1704,7 @@ export function JobsPage() {
                 </Select>
               )}
             </div>
-            
+
             {selectedJob && !generatingQuestions && (
               <div className="flex gap-2 mt-3">
                 <Badge variant="outline" className="text-xs">
@@ -1715,7 +1719,7 @@ export function JobsPage() {
               </div>
             )}
           </DialogHeader>
-          
+
           <div className="space-y-4 mt-4">
             {generatingQuestions ? (
               // Loading State
@@ -1746,7 +1750,7 @@ export function JobsPage() {
                         Câu hỏi được tạo tự động bởi AI
                       </p>
                       <p className="text-xs text-purple-700 mt-1">
-                        Vui lòng xem xét và điều chỉnh cho phù hợp với nhu cầu thực tế của công ty. 
+                        Vui lòng xem xét và điều chỉnh cho phù hợp với nhu cầu thực tế của công ty.
                         Các câu hỏi này chỉ mang tính tham khảo.
                       </p>
                     </div>
@@ -1863,7 +1867,7 @@ export function JobsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Xác nhận xóa Job Description</AlertDialogTitle>
             <AlertDialogDescription>
-              Bạn có chắc chắn muốn xóa JD <strong>{selectedJob?.title}</strong> không? 
+              Bạn có chắc chắn muốn xóa JD <strong>{selectedJob?.title}</strong> không?
               Hành động này không thể hoàn tác.
             </AlertDialogDescription>
           </AlertDialogHeader>

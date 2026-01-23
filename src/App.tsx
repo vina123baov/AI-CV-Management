@@ -29,6 +29,7 @@ import * as RegisterPageModule from "@/pages/RegisterPage";
 import * as UsersPageModule from "@/pages/User";
 import * as PermissionsPageModule from "@/pages/PermissionsPage";
 import * as MyInterviewsPageModule from "@/pages/MyInterviewsPage";
+import * as CategorySettingsPageModule from "@/pages/CategorySettingsPage";
 import { RoleBasedRedirect } from "./components/RoleBasedRedirect";
 
 // Helper to pick component from module: prefer default, fallback to named export with common names
@@ -62,6 +63,7 @@ const RegisterPage = resolveModuleComponent(RegisterPageModule, ["RegisterPage"]
 const UsersPage = resolveModuleComponent(UsersPageModule, ["UsersPage", "User"]) ?? (() => <div>Missing Users</div>);
 const PermissionsPage = resolveModuleComponent(PermissionsPageModule, ["PermissionsPage"]) ?? (() => <div>Missing Permissions</div>);
 const MyInterviewsPage = resolveModuleComponent(MyInterviewsPageModule, ["MyInterviewsPage", "MyInterviews"]) ?? (() => <div>Missing My Interviews</div>);
+const CategorySettingsPage = resolveModuleComponent(CategorySettingsPageModule, ["CategorySettingsPage"]) ?? (() => <div>Missing Category Settings</div>);
 
 // Loading Screen Component
 const LoadingScreen = () => (
@@ -235,6 +237,19 @@ const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredPermission={{ module: "cv_filter", action: "view" }}>
             <CVFilterPage />
+          </ProtectedRoute>
+        )
+      },
+
+      // ========================================
+      // CATEGORY MODULE
+      // Permission: cv_category.view
+      // ========================================
+      {
+        path: "cai-dat-danh-muc",
+        element: (
+          <ProtectedRoute requiredPermission={{ module: "category_settings", action: "view" }}>
+            <CategorySettingsPage />
           </ProtectedRoute>
         )
       },
