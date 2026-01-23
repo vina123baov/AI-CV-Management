@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { Search, Plus, MoreHorizontal, FileText, CheckCircle, Users, Eye, Edit, Trash2, Share2, Copy, Sparkles, PenTool, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -47,6 +47,9 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { supabase } from "@/lib/supabaseClient"
+import { useCVItemsByCategory } from "@/hooks/useCVItemsByCategory"
+import { renderSelectItems } from "@/utils/renderSelectItems"
+import Pagination from "@/components/ui/pagination"
 
 // ==================== HELPER FUNCTIONS ====================
 
@@ -73,20 +76,39 @@ interface Job {
   id: string;
   created_at: string;
   title: string;
-  department: string;
   status: string;
-  level: string;
-  job_type?: string;
   location?: string;
-  work_location?: string;
   description?: string;
   requirements?: string;
   benefits?: string;
   mandatory_requirements?: string;
   cv_candidates: { count: number }[];
+  department: {
+    id: string;
+    name: string;
+  } | null;
+  level: {
+    id: string;
+    name: string;
+  } | null;
+  job_type: {
+    id: string;
+    name: string;
+  } | null;
+  position: {
+    id: string;
+    name: string;
+  } | null;
+  work_location?: {
+    id: string;
+    name: string;
+  } | null;
+  position_item_id?: string | null;
+  department_item_id?: string | null;
+  level_item_id?: string | null;
+  job_type_item_id?: string | null;
+  work_location_item_id?: string | null;
 }
-
-// ==================== AI SERVICE FUNCTIONS ====================
 
 /**
  * Generate job description using AI
@@ -226,6 +248,11 @@ export function JobsPage() {
     requirements: '',
     benefits: '',
     mandatory_requirements: '',
+    position_item_id: '',
+    department_item_id: '',
+    level_item_id: '',
+    job_type_item_id: '',
+    work_location_item_id: '',
     posted_date: new Date().toISOString().split('T')[0]
   });
   const [editFormData, setEditFormData] = useState<any>(null);
@@ -250,42 +277,74 @@ export function JobsPage() {
   const [generatingQuestions, setGeneratingQuestions] = useState(false);
   const [aiQuestionLanguage, setAiQuestionLanguage] = useState<'vietnamese' | 'english'>('vietnamese');
 
-  // ==================== LIFECYCLE HOOKS ====================
+  const positions = useCVItemsByCategory("job_position")
+  const departments = useCVItemsByCategory("department")
+  const levels = useCVItemsByCategory("experience_level")
+  const jobTypes = useCVItemsByCategory("job_type")
+  const locations = useCVItemsByCategory("location")
+
+  const PAGE_SIZE = 10;
+  const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     fetchJobs();
   }, []);
 
-  // ==================== DATA FETCHING ====================
-
   async function fetchJobs() {
     setLoading(true);
+
     const { data: jobsData, error: jobsError } = await supabase
       .from('cv_jobs')
-      .select('*, cv_candidates(count)')
+      .select(`
+      *,
+      cv_candidates(count),
+
+      position:position_item_id (
+        id,
+        name
+      ),
+      department:department_item_id (
+        id,
+        name
+      ),
+      job_type:job_type_item_id (
+        id,
+        name
+      ),
+      level:level_item_id (
+        id,
+        name
+      ),
+      work_location:work_location_item_id (
+        id,
+        name
+      )
+    `)
       .order('created_at', { ascending: false });
+
+    if (jobsError) {
+      console.error('Error fetching jobs:', jobsError);
+    }
 
     if (jobsData) {
       setJobs(jobsData as Job[]);
-    }
-    if (jobsError) {
-      console.error('Error fetching jobs:', jobsError);
     }
 
     const { count, error: countError } = await supabase
       .from('cv_candidates')
       .select('*', { count: 'exact', head: true });
 
-    if (count !== null) {
-      setTotalCandidatesCount(count);
-    }
     if (countError) {
       console.error('Error fetching total candidates count:', countError);
     }
 
+    if (count !== null) {
+      setTotalCandidatesCount(count);
+    }
+
     setLoading(false);
   }
-  // ✅ THÊM HÀM MỚI - Fetch candidates cho một job cụ thể
+
   async function fetchJobCandidates(jobId: string) {
     setLoadingCandidates(true);
 
@@ -332,7 +391,6 @@ export function JobsPage() {
       setLoadingCandidates(false);
     }
   }
-  // ==================== FORM HANDLERS ====================
 
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -342,11 +400,6 @@ export function JobsPage() {
     setEditFormData((prev: any) => ({ ...prev, [field]: value }));
   };
 
-  // ==================== AI GENERATION HANDLERS ====================
-
-  /**
-   * Handle AI Job Description Generation
-   */
   const handleAIGenerate = async () => {
     if (!formData.title || !formData.department) {
       alert('❌ Vui lòng điền đầy đủ: Tiêu đề vị trí và Phòng ban');
@@ -403,10 +456,10 @@ export function JobsPage() {
       const result = await generateInterviewQuestionsAI({
         job_id: job.id,
         job_title: job.title,
-        department: job.department,
-        level: job.level,
-        job_type: job.job_type || 'Full-time',
-        work_location: job.work_location || job.location || 'Remote',
+        department: job.department?.name || '',
+        level: job.level?.name || '',
+        job_type: job.job_type?.name || 'Full-time',
+        work_location: job.work_location?.name || job.location || 'Remote',
         description: job.description || undefined,
         requirements: job.requirements || undefined,
         mandatory_requirements: job.mandatory_requirements || undefined,
@@ -453,47 +506,121 @@ export function JobsPage() {
 
   // ==================== FORM SUBMISSION ====================
 
+  // const handleSubmit = async () => {
+  //   if (!formData.title || !formData.department) {
+  //     alert('Vui lòng điền đầy đủ thông tin bắt buộc: Tiêu đề vị trí và Phòng ban');
+  //     return;
+  //   }
+
+  //   if (activeTab === 'manual') {
+  //     if (!formData.description || !formData.requirements || !formData.benefits) {
+  //       alert('Vui lòng điền đầy đủ: Mô tả công việc, Yêu cầu công việc và Quyền lợi');
+  //       return;
+  //     }
+  //   }
+
+  //   setIsSubmitting(true);
+
+  //   // ✅ CHỈ GỬI CÁC FIELD CÓ TRONG DATABASE
+  //   const dataToInsert = {
+  //     title: formData.title,
+  //     department: formData.department,
+  //     location: formData.location || null,
+  //     work_location: formData.work_location || null,
+  //     level: formData.level,
+  //     job_type: formData.job_type,
+  //     status: formData.status,
+  //     description: formData.description || null,
+  //     requirements: formData.requirements || null,
+  //     benefits: formData.benefits || null,
+  //     mandatory_requirements: formData.mandatory_requirements || null,
+  //     posted_date: formData.posted_date
+  //   };
+
+  //   const { data, error } = await supabase
+  //     .from('cv_jobs')
+  //     .insert([dataToInsert])
+  //     .select();
+
+  //   if (error) {
+  //     console.error('Error creating job:', error);
+  //     alert(`Có lỗi xảy ra khi tạo JD: ${error.message}`);
+  //   } else {
+  //     alert('✅ Tạo JD thành công!');
+  //     setIsDialogOpen(false);
+  //     setFormData({
+  //       title: '',
+  //       department: '',
+  //       location: '',
+  //       work_location: '',
+  //       level: 'Mid-level',
+  //       job_type: 'Full-time',
+  //       status: 'Bản nháp',
+  //       description: '',
+  //       requirements: '',
+  //       benefits: '',
+  //       mandatory_requirements: '',
+  //       posted_date: new Date().toISOString().split('T')[0],
+  //       position_item_id: '',
+  //       department_item_id: '',
+  //       level_item_id: '',
+  //       job_type_item_id: '',
+  //       work_location_item_id: '',
+  //     });
+  //     fetchJobs();
+  //   }
+
+  //   setIsSubmitting(false);
+  // };
+
   const handleSubmit = async () => {
-    if (!formData.title || !formData.department) {
-      alert('Vui lòng điền đầy đủ thông tin bắt buộc: Tiêu đề vị trí và Phòng ban');
+    // 1. Validate bắt buộc chung
+    if (!formData.position_item_id || !formData.department_item_id) {
+      alert("Vui lòng chọn Tiêu đề vị trí và Phòng ban");
       return;
     }
 
-    if (activeTab === 'manual') {
-      if (!formData.description || !formData.requirements || !formData.benefits) {
-        alert('Vui lòng điền đầy đủ: Mô tả công việc, Yêu cầu công việc và Quyền lợi');
+    // 2. Validate riêng cho Manual
+    if (activeTab === "manual") {
+      if (
+        !formData.description ||
+        !formData.requirements ||
+        !formData.benefits
+      ) {
+        alert("Vui lòng điền đầy đủ Mô tả, Yêu cầu và Quyền lợi");
         return;
       }
     }
 
     setIsSubmitting(true);
 
-    // ✅ CHỈ GỬI CÁC FIELD CÓ TRONG DATABASE
+    // 3. Payload CHUẨN theo DB
     const dataToInsert = {
-      title: formData.title,
-      department: formData.department,
-      location: formData.location || null,
-      work_location: formData.work_location || null,
-      level: formData.level,
-      job_type: formData.job_type,
-      status: formData.status,
+      position_item_id: formData.position_item_id,
+      department_item_id: formData.department_item_id,
+      level_item_id: formData.level_item_id || null,
+      job_type_item_id: formData.job_type_item_id || null,
+      work_location_item_id: formData.work_location_item_id || null,
+
+      status: formData.status || "draft",
+
       description: formData.description || null,
       requirements: formData.requirements || null,
       benefits: formData.benefits || null,
       mandatory_requirements: formData.mandatory_requirements || null,
-      posted_date: formData.posted_date
+
+      posted_date: formData.posted_date,
     };
 
-    const { data, error } = await supabase
-      .from('cv_jobs')
-      .insert([dataToInsert])
-      .select();
+    try {
+      const { error } = await supabase
+        .from("cv_jobs")
+        .insert([dataToInsert]);
 
-    if (error) {
-      console.error('Error creating job:', error);
-      alert(`Có lỗi xảy ra khi tạo JD: ${error.message}`);
-    } else {
-      alert('✅ Tạo JD thành công!');
+      if (error) throw error;
+
+      alert("✅ Tạo JD thành công!");
+
       setIsDialogOpen(false);
       setFormData({
         title: '',
@@ -507,12 +634,21 @@ export function JobsPage() {
         requirements: '',
         benefits: '',
         mandatory_requirements: '',
-        posted_date: new Date().toISOString().split('T')[0]
+        posted_date: new Date().toISOString().split('T')[0],
+        position_item_id: '',
+        department_item_id: '',
+        level_item_id: '',
+        job_type_item_id: '',
+        work_location_item_id: '',
       });
-      fetchJobs();
-    }
 
-    setIsSubmitting(false);
+      fetchJobs();
+    } catch (err: any) {
+      console.error("Error creating job:", err);
+      alert(`❌ Có lỗi xảy ra: ${err.message}`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -528,7 +664,12 @@ export function JobsPage() {
       requirements: '',
       benefits: '',
       mandatory_requirements: '',
-      posted_date: new Date().toISOString().split('T')[0]
+      posted_date: new Date().toISOString().split('T')[0],
+      position_item_id: '',
+      department_item_id: '',
+      level_item_id: '',
+      job_type_item_id: '',
+      work_location_item_id: '',
     });
   };
   // ==================== CRUD OPERATIONS ====================
@@ -544,6 +685,7 @@ export function JobsPage() {
     setIsCandidatesDialogOpen(true);
     await fetchJobCandidates(job.id);
   };
+
   const handleEdit = (job: Job) => {
     setSelectedJob(job);
     setEditFormData({
@@ -558,77 +700,87 @@ export function JobsPage() {
       description: job.description || '',
       requirements: job.requirements || '',
       benefits: job.benefits || '',
-      mandatory_requirements: job.mandatory_requirements || ''
+      mandatory_requirements: job.mandatory_requirements || '',
+      position_item_id: job.position_item_id ?? undefined,
+      department_item_id: job.department_item_id ?? undefined,
+      work_location_item_id: job.work_location_item_id ?? undefined,
+      job_type_item_id: job.job_type_item_id ?? undefined,
+      level_item_id: job.level_item_id ?? undefined,
     });
     setIsEditDialogOpen(true);
   };
 
   const handleUpdateJob = async () => {
-    if (!editFormData.title || !editFormData.department) {
-      alert('Vui lòng điền đầy đủ thông tin bắt buộc');
-      return;
+    if (
+      !editFormData?.position_item_id ||
+      !editFormData?.department_item_id
+    ) {
+      alert("Vui lòng điền đầy đủ thông tin bắt buộc")
+      return
     }
 
-    setIsSubmitting(true);
+    setIsSubmitting(true)
 
     const { error } = await supabase
-      .from('cv_jobs')
+      .from("cv_jobs")
       .update({
-        title: editFormData.title,
-        department: editFormData.department,
-        location: editFormData.location || null,
-        work_location: editFormData.work_location || null,
-        level: editFormData.level,
-        job_type: editFormData.job_type,
+        position_item_id: editFormData.position_item_id,
+        department_item_id: editFormData.department_item_id,
+        work_location_item_id: editFormData.work_location_item_id || null,
+        job_type_item_id: editFormData.job_type_item_id || null,
+        level_item_id: editFormData.level_item_id || null,
+
         status: editFormData.status,
         description: editFormData.description || null,
         requirements: editFormData.requirements || null,
         benefits: editFormData.benefits || null,
-        mandatory_requirements: editFormData.mandatory_requirements || null
+        mandatory_requirements: editFormData.mandatory_requirements || null,
       })
-      .eq('id', editFormData.id);
+      .eq("id", editFormData.id)
 
     if (error) {
-      console.error('Error updating job:', error);
-      alert(`❌ Lỗi: ${error.message}`);
+      console.error("Error updating job:", error)
+      alert(`❌ Lỗi: ${error.message}`)
     } else {
-      alert('✅ Đã cập nhật Job Description thành công!');
-      setIsEditDialogOpen(false);
-      setEditFormData(null);
-      fetchJobs();
+      alert("✅ Đã cập nhật Job Description thành công!")
+      setIsEditDialogOpen(false)
+      setEditFormData(null)
+      fetchJobs()
     }
 
-    setIsSubmitting(false);
-  };
+    setIsSubmitting(false)
+  }
 
   const handleCopy = async (job: Job) => {
     const dataToInsert = {
       title: `${job.title} (Copy)`,
-      department: job.department,
-      location: job.location || null,
-      work_location: job.work_location || null,
-      level: job.level,
-      job_type: job.job_type || 'Full-time',
-      status: 'Bản nháp',
+
+      position_item_id: job.position_item_id ?? null,
+      department_item_id: job.department_item_id ?? null,
+      work_location_item_id: job.work_location_item_id ?? null,
+      job_type_item_id: job.job_type_item_id ?? null,
+      level_item_id: job.level_item_id ?? null,
+
+      status: "draft",
       description: job.description || null,
       requirements: job.requirements || null,
       benefits: job.benefits || null,
       mandatory_requirements: job.mandatory_requirements || null,
-      posted_date: new Date().toISOString().split('T')[0]
-    };
+      posted_date: new Date().toISOString().split("T")[0],
+    }
 
     const { error } = await supabase
-      .from('cv_jobs')
-      .insert([dataToInsert]);
+      .from("cv_jobs")
+      .insert([dataToInsert])
 
     if (error) {
-      console.error('Error copying job:', error);
-      alert(`❌ Lỗi khi sao chép: ${error.message}`);
+      console.error("Error copying job:", error)
+      alert(`❌ Lỗi khi sao chép: ${error.message}`)
     } else {
-      alert('✅ Đã sao chép Job Description thành công!');
-      fetchJobs();
+      alert("✅ Đã sao chép Job Description thành công!")
+      fetchJobs()
     }
-  };
+  }
 
   const handleShare = (job: Job) => {
     const jobUrl = `${window.location.origin}/jobs/${job.id}`;
@@ -669,23 +821,35 @@ export function JobsPage() {
   const filteredJobs = jobs.filter((job) => {
     const lowerQuery = searchQuery.toLowerCase();
     const matchesSearch =
-      job.title.toLowerCase().includes(lowerQuery) ||
-      job.department.toLowerCase().includes(lowerQuery) ||
-      (job.level || '').toLowerCase().includes(lowerQuery) ||
-      (job.job_type || '').toLowerCase().includes(lowerQuery) ||
-      (job.work_location || '').toLowerCase().includes(lowerQuery) ||
-      (job.location || '').toLowerCase().includes(lowerQuery);
+      job.position?.name.toLowerCase().includes(lowerQuery) ||
+      job.department?.name.toLowerCase().includes(lowerQuery) ||
+      (job?.level?.name || '').toLowerCase().includes(lowerQuery) ||
+      (job?.job_type?.name || '').toLowerCase().includes(lowerQuery) ||
+      (job?.work_location?.name || '').toLowerCase().includes(lowerQuery) ||
+      (job?.location || '').toLowerCase().includes(lowerQuery);
 
     const matchesStatus = statusFilter === 'all' || job.status === statusFilter;
-    const matchesDepartment = departmentFilter === 'all' || job.department === departmentFilter;
+    const matchesDepartment = departmentFilter === 'all' || job.department?.id === departmentFilter;
 
     return matchesSearch && matchesStatus && matchesDepartment;
   });
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filteredJobs.length]);
+
+  const totalItems = filteredJobs.length;
+
+  const paginatedJobs = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    const end = start + PAGE_SIZE;
+    return filteredJobs.slice(start, end);
+  }, [filteredJobs, currentPage]);
+
   // ==================== STATISTICS ====================
 
   const totalJobs = jobs.length;
-  const openJobs = jobs.filter(job => job.status === 'Đã đăng' || job.status === 'Published').length;
+  const openJobs = jobs.filter(job => job.status === 'published').length;
 
   // ==================== RENDER ====================
 
@@ -780,19 +944,48 @@ export function JobsPage() {
                 <SelectItem value="archived">Lưu trữ</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+            <Select
+              value={departmentFilter}
+              onValueChange={setDepartmentFilter}
+              disabled={departments.loading}
+            >
               <SelectTrigger className="w-[180px] border-gray-300">
                 <SelectValue placeholder="Tất cả phòng ban" />
               </SelectTrigger>
-              <SelectContent className="min-w-[180px] bg-white z-50 shadow-lg border border-gray-200" align="start" sideOffset={4}>
+
+              <SelectContent
+                className="min-w-[180px] bg-white z-50 shadow-lg border border-gray-200"
+                align="start"
+                sideOffset={4}
+              >
+                {/* All */}
                 <SelectItem value="all">Tất cả phòng ban</SelectItem>
-                <SelectItem value="Engineering">Engineering</SelectItem>
-                <SelectItem value="Design">Design</SelectItem>
-                <SelectItem value="Product">Product</SelectItem>
-                <SelectItem value="Marketing">Marketing</SelectItem>
-                <SelectItem value="Sales">Sales</SelectItem>
+
+                {/* Loading */}
+                {departments.loading && (
+                  <div className="px-3 py-2 text-sm text-gray-500 flex items-center gap-2">
+                    <div className="w-4 h-4 border-2 border-gray-300 border-t-transparent rounded-full animate-spin" />
+                    Đang tải...
+                  </div>
+                )}
+
+                {/* Empty */}
+                {!departments.loading && departments.items.length === 0 && (
+                  <SelectItem value="__empty__" disabled>
+                    Không có dữ liệu
+                  </SelectItem>
+                )}
+
+                {/* Data */}
+                {!departments.loading &&
+                  departments.items.map((dept) => (
+                    <SelectItem key={dept.id} value={dept.id}>
+                      {dept.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
+
           </div>
 
           <div className="border rounded-lg border-gray-200">
@@ -815,21 +1008,21 @@ export function JobsPage() {
                       Đang tải dữ liệu...
                     </TableCell>
                   </TableRow>
-                ) : filteredJobs.length === 0 ? (
+                ) : paginatedJobs.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="text-center h-24 text-gray-500">
                       Chưa có JD nào. Hãy tạo JD đầu tiên!
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredJobs.map((job) => (
+                  paginatedJobs.map((job) => (
                     <TableRow key={job.id} className="hover:bg-gray-50">
                       <TableCell>
-                        <div className="font-medium text-gray-900">{job.title}</div>
-                        <div className="text-sm text-gray-500">{job.level} • {job.job_type || 'Full-time'}</div>
+                        <div className="font-medium text-gray-900">{job?.position?.name}</div>
+                        <div className="text-sm text-gray-500">{job?.level?.name} • {job?.job_type?.name || 'Full-time'}</div>
                       </TableCell>
-                      <TableCell className="text-gray-700">{job.department}</TableCell>
-                      <TableCell className="text-gray-700">{job.work_location || job.location || '-'}</TableCell>
+                      <TableCell className="text-gray-700">{job.department?.name}</TableCell>
+                      <TableCell className="text-gray-700">{job.work_location?.name || job.location || '-'}</TableCell>
                       <TableCell>{getStatusBadge(job.status)}</TableCell>
                       <TableCell className="text-gray-700">{job.cv_candidates[0]?.count || 0}</TableCell>
                       <TableCell className="text-gray-700">
@@ -883,6 +1076,13 @@ export function JobsPage() {
               </TableBody>
             </Table>
           </div>
+          <Pagination
+            totalItems={totalItems}
+            pageSize={PAGE_SIZE}
+            currentPage={currentPage}
+            onChange={setCurrentPage}
+            item="JD"
+          />
         </CardContent>
       </Card>
 
@@ -943,16 +1143,17 @@ export function JobsPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">
                       Tiêu đề vị trí <span className="text-red-500">*</span>
                     </label>
-                    <Select value={formData.title} onValueChange={(value) => handleInputChange('title', value)}>
+                    <Select
+                      value={formData.position_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("position_item_id", value)
+                      }
+                    >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Chọn vị trí" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Software Engineer">Software Engineer</SelectItem>
-                        <SelectItem value="Frontend Developer">Frontend Developer</SelectItem>
-                        <SelectItem value="Backend Developer">Backend Developer</SelectItem>
-                        <SelectItem value="UI/UX Designer">UI/UX Designer</SelectItem>
-                        <SelectItem value="Product Manager">Product Manager</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(positions.items, positions.loading)}
                       </SelectContent>
                     </Select>
                   </div>
@@ -961,34 +1162,38 @@ export function JobsPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">
                       Phòng ban <span className="text-red-500">*</span>
                     </label>
-                    <Select value={formData.department} onValueChange={(value) => handleInputChange('department', value)}>
+                    <Select
+                      value={formData.department_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("department_item_id", value)
+                      }
+                    >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Chọn phòng ban" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Engineering">Engineering</SelectItem>
-                        <SelectItem value="Design">Design</SelectItem>
-                        <SelectItem value="Product">Product</SelectItem>
-                        <SelectItem value="Marketing">Marketing</SelectItem>
-                        <SelectItem value="Sales">Sales</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(departments.items, departments.loading)}
                       </SelectContent>
                     </Select>
+
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">Cấp độ</label>
-                    <Select value={formData.level} onValueChange={(value) => handleInputChange('level', value)}>
+                    <Select
+                      value={formData.level_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("level_item_id", value)
+                      }
+                    >
                       <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Mid-level" />
+                        <SelectValue placeholder="Chọn cấp độ" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Intern">Intern</SelectItem>
-                        <SelectItem value="Junior">Junior</SelectItem>
-                        <SelectItem value="Mid-level">Mid-level</SelectItem>
-                        <SelectItem value="Senior">Senior</SelectItem>
-                        <SelectItem value="Lead">Lead</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(levels.items, levels.loading)}
                       </SelectContent>
                     </Select>
+
                   </div>
 
                   <div>
@@ -1039,7 +1244,11 @@ export function JobsPage() {
                   <Button
                     className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
                     onClick={handleAIGenerate}
-                    disabled={generatingAI}
+                    disabled={
+                      generatingAI ||
+                      positions.loading ||
+                      departments.loading
+                    }
                   >
                     {generatingAI ? (
                       <>
@@ -1063,16 +1272,17 @@ export function JobsPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">
                       Tiêu đề vị trí <span className="text-red-500">*</span>
                     </label>
-                    <Select value={formData.title} onValueChange={(value) => handleInputChange('title', value)}>
+                    <Select
+                      value={formData.position_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("position_item_id", value)
+                      }
+                    >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Chọn vị trí" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Software Engineer">Software Engineer</SelectItem>
-                        <SelectItem value="Frontend Developer">Frontend Developer</SelectItem>
-                        <SelectItem value="Backend Developer">Backend Developer</SelectItem>
-                        <SelectItem value="UI/UX Designer">UI/UX Designer</SelectItem>
-                        <SelectItem value="Product Manager">Product Manager</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(positions.items, positions.loading)}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1081,62 +1291,68 @@ export function JobsPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">
                       Phòng ban <span className="text-red-500">*</span>
                     </label>
-                    <Select value={formData.department} onValueChange={(value) => handleInputChange('department', value)}>
+                    <Select
+                      value={formData.department_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("department_item_id", value)
+                      }
+                    >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Chọn phòng ban" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Engineering">Engineering</SelectItem>
-                        <SelectItem value="Design">Design</SelectItem>
-                        <SelectItem value="Product">Product</SelectItem>
-                        <SelectItem value="Marketing">Marketing</SelectItem>
-                        <SelectItem value="Sales">Sales</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(departments.items, departments.loading)}
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">Địa điểm</label>
-                    <Select value={formData.work_location} onValueChange={(value) => handleInputChange('work_location', value)}>
-                      <SelectTrigger className="w-full">
+                    <Select
+                      value={formData.work_location_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("work_location_item_id", value)
+                      }
+                    >
+                      <SelectTrigger>
                         <SelectValue placeholder="Chọn địa điểm" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Remote">Remote</SelectItem>
-                        <SelectItem value="Ho Chi Minh City">Ho Chi Minh City</SelectItem>
-                        <SelectItem value="Ha Noi">Hà Nội</SelectItem>
-                        <SelectItem value="Da Nang">Đà Nẵng</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(locations.items, locations.loading)}
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">Loại hình</label>
-                    <Select value={formData.job_type} onValueChange={(value) => handleInputChange('job_type', value)}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Full-time" />
+                    <Select
+                      value={formData.job_type_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("job_type_item_id", value)
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Chọn loại hình" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Full-time">Full-time</SelectItem>
-                        <SelectItem value="Part-time">Part-time</SelectItem>
-                        <SelectItem value="Contract">Contract</SelectItem>
-                        <SelectItem value="Internship">Internship</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(jobTypes.items, jobTypes.loading)}
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">Cấp độ</label>
-                    <Select value={formData.level} onValueChange={(value) => handleInputChange('level', value)}>
+                    <Select
+                      value={formData.level_item_id}
+                      onValueChange={(value) =>
+                        handleInputChange("level_item_id", value)
+                      }
+                    >
                       <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Mid-level" />
+                        <SelectValue placeholder="Chọn cấp độ" />
                       </SelectTrigger>
-                      <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                        <SelectItem value="Intern">Intern</SelectItem>
-                        <SelectItem value="Junior">Junior</SelectItem>
-                        <SelectItem value="Mid-level">Mid-level</SelectItem>
-                        <SelectItem value="Senior">Senior</SelectItem>
-                        <SelectItem value="Lead">Lead</SelectItem>
+                      <SelectContent>
+                        {renderSelectItems(levels.items, levels.loading)}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1228,7 +1444,11 @@ export function JobsPage() {
                   <Button
                     className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
                     onClick={handleSubmit}
-                    disabled={isSubmitting}
+                    disabled={
+                      isSubmitting ||
+                      positions.loading ||
+                      departments.loading
+                    }
                   >
                     <Plus className="w-4 h-4 mr-2" />
                     {isSubmitting ? 'Đang tạo...' : 'Tạo JD'}
@@ -1244,11 +1464,11 @@ export function JobsPage() {
       <Dialog open={isViewDialogOpen} onOpenChange={setIsViewDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">{selectedJob?.title}</DialogTitle>
+            <DialogTitle className="text-xl font-bold">{selectedJob?.position?.name}</DialogTitle>
             <div className="flex gap-2 mt-2">
               {selectedJob && getStatusBadge(selectedJob.status)}
-              <Badge variant="outline">{selectedJob?.department}</Badge>
-              <Badge variant="outline">{selectedJob?.level}</Badge>
+              <Badge variant="outline">{selectedJob?.department?.name}</Badge>
+              <Badge variant="outline">{selectedJob?.level?.name}</Badge>
             </div>
           </DialogHeader>
 
@@ -1256,11 +1476,11 @@ export function JobsPage() {
             <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
               <div>
                 <p className="text-sm text-gray-600">Loại hình</p>
-                <p className="font-medium">{selectedJob?.job_type || 'N/A'}</p>
+                <p className="font-medium">{selectedJob?.job_type?.name || 'N/A'}</p>
               </div>
               <div>
                 <p className="text-sm text-gray-600">Địa điểm</p>
-                <p className="font-medium">{selectedJob?.work_location || 'N/A'}</p>
+                <p className="font-medium">{selectedJob?.work_location?.name || 'N/A'}</p>
               </div>
               <div>
                 <p className="text-sm text-gray-600">Ngày tạo</p>
@@ -1316,6 +1536,7 @@ export function JobsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
       {/* ==================== ✅ NEW DIALOG - DANH SÁCH ỨNG VIÊN ==================== */}
       <Dialog open={isCandidatesDialogOpen} onOpenChange={setIsCandidatesDialogOpen}>
         <DialogContent className="max-w-[98vw] w-[98vw] max-h-[90vh] overflow-y-auto">
@@ -1328,7 +1549,7 @@ export function JobsPage() {
                 </DialogTitle>
                 {selectedJob && (
                   <p className="text-sm text-gray-600 mt-1">
-                    {selectedJob.title} • {selectedJob.department} • {selectedJob.level}
+                    {selectedJob?.position?.name} • {selectedJob.department?.name} • {selectedJob.level?.name}
                   </p>
                 )}
               </div>
@@ -1475,7 +1696,7 @@ export function JobsPage() {
                     const url = URL.createObjectURL(blob);
                     const link = document.createElement('a');
                     link.href = url;
-                    link.download = `candidates_${selectedJob?.title}_${Date.now()}.csv`;
+                    link.download = `candidates_${selectedJob?.position?.name}_${Date.now()}.csv`;
                     link.click();
                     URL.revokeObjectURL(url);
                   }}
@@ -1497,6 +1718,7 @@ export function JobsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
       {/* Dialog Chỉnh sửa */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -1511,16 +1733,17 @@ export function JobsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     Tiêu đề vị trí <span className="text-red-500">*</span>
                   </label>
-                  <Select value={editFormData.title} onValueChange={(value) => handleEditInputChange('title', value)}>
+                  <Select
+                    value={editFormData.position_item_id}
+                    onValueChange={(value) =>
+                      handleEditInputChange("position_item_id", value)
+                    }
+                  >
                     <SelectTrigger className="w-full">
-                      <SelectValue />
+                      <SelectValue placeholder="Chọn vị trí" />
                     </SelectTrigger>
-                    <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                      <SelectItem value="Software Engineer">Software Engineer</SelectItem>
-                      <SelectItem value="Frontend Developer">Frontend Developer</SelectItem>
-                      <SelectItem value="Backend Developer">Backend Developer</SelectItem>
-                      <SelectItem value="UI/UX Designer">UI/UX Designer</SelectItem>
-                      <SelectItem value="Product Manager">Product Manager</SelectItem>
+                    <SelectContent>
+                      {renderSelectItems(positions.items, positions.loading)}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1529,62 +1752,68 @@ export function JobsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     Phòng ban <span className="text-red-500">*</span>
                   </label>
-                  <Select value={editFormData.department} onValueChange={(value) => handleEditInputChange('department', value)}>
+                  <Select
+                    value={editFormData.department_item_id}
+                    onValueChange={(value) =>
+                      handleEditInputChange("department_item_id", value)
+                    }
+                  >
                     <SelectTrigger className="w-full">
-                      <SelectValue />
+                      <SelectValue placeholder="Chọn phòng ban" />
                     </SelectTrigger>
-                    <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                      <SelectItem value="Engineering">Engineering</SelectItem>
-                      <SelectItem value="Design">Design</SelectItem>
-                      <SelectItem value="Product">Product</SelectItem>
-                      <SelectItem value="Marketing">Marketing</SelectItem>
-                      <SelectItem value="Sales">Sales</SelectItem>
+                    <SelectContent>
+                      {renderSelectItems(departments.items, departments.loading)}
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">Địa điểm</label>
-                  <Select value={editFormData.work_location} onValueChange={(value) => handleEditInputChange('work_location', value)}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
+                  <Select
+                    value={editFormData.work_location_item_id}
+                    onValueChange={(value) =>
+                      handleEditInputChange("work_location_item_id", value)
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Chọn địa điểm" />
                     </SelectTrigger>
-                    <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                      <SelectItem value="Remote">Remote</SelectItem>
-                      <SelectItem value="Ho Chi Minh City">Ho Chi Minh City</SelectItem>
-                      <SelectItem value="Ha Noi">Hà Nội</SelectItem>
-                      <SelectItem value="Da Nang">Đà Nẵng</SelectItem>
+                    <SelectContent>
+                      {renderSelectItems(locations.items, locations.loading)}
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">Loại hình</label>
-                  <Select value={editFormData.job_type} onValueChange={(value) => handleEditInputChange('job_type', value)}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
+                  <Select
+                    value={editFormData.job_type_item_id}
+                    onValueChange={(value) =>
+                      handleEditInputChange("job_type_item_id", value)
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Chọn loại hình" />
                     </SelectTrigger>
-                    <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                      <SelectItem value="Full-time">Full-time</SelectItem>
-                      <SelectItem value="Part-time">Part-time</SelectItem>
-                      <SelectItem value="Contract">Contract</SelectItem>
-                      <SelectItem value="Internship">Internship</SelectItem>
+                    <SelectContent>
+                      {renderSelectItems(jobTypes.items, jobTypes.loading)}
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">Cấp độ</label>
-                  <Select value={editFormData.level} onValueChange={(value) => handleEditInputChange('level', value)}>
+                  <Select
+                    value={editFormData.level_item_id}
+                    onValueChange={(value) =>
+                      handleEditInputChange("level_item_id", value)
+                    }
+                  >
                     <SelectTrigger className="w-full">
-                      <SelectValue />
+                      <SelectValue placeholder="Chọn cấp độ" />
                     </SelectTrigger>
-                    <SelectContent className="bg-white z-50 shadow-lg border border-gray-200">
-                      <SelectItem value="Intern">Intern</SelectItem>
-                      <SelectItem value="Junior">Junior</SelectItem>
-                      <SelectItem value="Mid-level">Mid-level</SelectItem>
-                      <SelectItem value="Senior">Senior</SelectItem>
-                      <SelectItem value="Lead">Lead</SelectItem>
+                    <SelectContent>
+                      {renderSelectItems(levels.items, levels.loading)}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1683,7 +1912,7 @@ export function JobsPage() {
                 </DialogTitle>
                 {selectedJob && (
                   <p className="text-sm text-gray-600 mt-1">
-                    {selectedJob.title} • {selectedJob.department} • {selectedJob.level}
+                    {selectedJob?.position?.name} • {selectedJob.department?.name} • {selectedJob.level?.name}
                   </p>
                 )}
               </div>
@@ -1708,13 +1937,13 @@ export function JobsPage() {
             {selectedJob && !generatingQuestions && (
               <div className="flex gap-2 mt-3">
                 <Badge variant="outline" className="text-xs">
-                  {selectedJob.department}
+                  {selectedJob.department?.name}
                 </Badge>
                 <Badge variant="outline" className="text-xs">
-                  {selectedJob.level}
+                  {selectedJob.level?.name}
                 </Badge>
                 <Badge variant="outline" className="text-xs">
-                  {selectedJob.job_type || 'Full-time'}
+                  {selectedJob.job_type?.name || 'Full-time'}
                 </Badge>
               </div>
             )}
@@ -1867,7 +2096,7 @@ export function JobsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Xác nhận xóa Job Description</AlertDialogTitle>
             <AlertDialogDescription>
-              Bạn có chắc chắn muốn xóa JD <strong>{selectedJob?.title}</strong> không?
+              Bạn có chắc chắn muốn xóa JD <strong>{selectedJob?.position?.name}</strong> không?
               Hành động này không thể hoàn tác.
             </AlertDialogDescription>
           </AlertDialogHeader>
