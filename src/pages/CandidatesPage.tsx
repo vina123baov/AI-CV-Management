@@ -78,11 +78,12 @@ import { formatDateTimeVN } from "@/utils/date"
 import { getRoleInfo } from "@/utils/role"
 
 const getStatusBadge = (status: string) => {
-  if (status === "Mới") return <Badge variant="outline" className="text-blue-600 border-blue-600 bg-blue-50">Mới</Badge>
-  if (status === "Sàng lọc") return <Badge variant="outline" className="text-yellow-600 border-yellow-600 bg-yellow-50">Sàng lọc</Badge>
-  if (status === "Phỏng vấn") return <Badge variant="outline" className="text-purple-600 border-purple-600 bg-purple-50">Phỏng vấn</Badge>
-  if (status === "Chấp nhận") return <Badge variant="outline" className="text-green-600 border-green-600 bg-green-50">Chấp nhận</Badge>
-  if (status === "Từ chối") return <Badge variant="outline" className="text-red-600 border-red-600 bg-red-50">Từ chối</Badge>
+  if (status === "new") return <Badge variant="outline" className="text-blue-600 border-blue-600 bg-blue-50">Mới</Badge>
+  if (status === "screening") return <Badge variant="outline" className="text-yellow-600 border-yellow-600 bg-yellow-50">Sàng lọc</Badge>
+  if (status === "interview") return <Badge variant="outline" className="text-purple-600 border-purple-600 bg-purple-50">Phỏng vấn</Badge>
+  if (status === "accepted") return <Badge variant="outline" className="text-green-600 border-green-600 bg-green-50">Chấp nhận</Badge>
+  if (status === "rejected") return <Badge variant="outline" className="text-red-600 border-red-600 bg-red-50">Từ chối</Badge>
+  if (status === "approved") return <Badge variant="outline" className="text-teal-600 border-teal-600 bg-teal-50">Được duyệt</Badge>
   return <Badge variant="secondary">{status}</Badge>
 }
 
@@ -218,7 +219,7 @@ export function CandidatesPage() {
     experience: '',
     education: '',
     university: '',
-    status: 'Mới',
+    status: 'new',
     source: '',
     source_id: '',
     skills: [] as string[]
@@ -233,7 +234,7 @@ export function CandidatesPage() {
 
     setStats({
       total: data.length,
-      newCandidates: data.filter(c => c.status === 'Mới').length,
+      newCandidates: data.filter(c => c.status === 'new').length,
       qualified: data.filter(c => c.mandatory_requirements_met).length,
     });
   };
@@ -385,7 +386,7 @@ export function CandidatesPage() {
       experience: '',
       education: '',
       university: '',
-      status: 'Mới',
+      status: 'new',
       source: '',
       source_id: '',
       skills: []
@@ -409,7 +410,7 @@ export function CandidatesPage() {
       experience: '',
       education: '',
       university: '',
-      status: 'Mới',
+      status: 'new',
       source: '',
       source_id: '',
       skills: []
@@ -653,7 +654,7 @@ export function CandidatesPage() {
           education: formData.education || null,
           university: formData.university || null,
           job_id: null,
-          status: 'Mới',
+          status: 'new',
           source_id: formData.source || null,
           cv_url: cvUrl,
           cv_file_name: cvFileName,
@@ -847,7 +848,7 @@ export function CandidatesPage() {
       experience: candidate.experience || '',
       education: candidate.education || '',
       university: candidate.university || '',
-      status: candidate.status || 'Mới',
+      status: candidate.status || 'new',
       source: candidate.source || '',
       source_id: candidate.source_id || '',
       skills,
@@ -1061,7 +1062,7 @@ export function CandidatesPage() {
     URL.revokeObjectURL(url);
   };
 
-  const uniqueStatuses = ['Mới', 'Sàng lọc', 'Phỏng vấn', 'Chấp nhận', 'Từ chối'];
+  const uniqueStatuses = ['new', 'screening', 'interview', 'accepted', 'rejected', 'approved'];
   const filteredCandidates = candidates;
 
   const handleRefresh = () => {

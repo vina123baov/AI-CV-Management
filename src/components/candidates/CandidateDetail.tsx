@@ -51,12 +51,10 @@ export default function CandidateDetail({
     candidate,
     onDeleteCV,
     onEditCandidate,
-    onAnalyzeCV
 }: {
     candidate: any;
     onDeleteCV: () => void;
     onEditCandidate?: () => void;
-    onAnalyzeCV?: () => void;
 }) {
     const data = Array.isArray(candidate) ? candidate[0] : candidate;
 
@@ -147,12 +145,12 @@ export default function CandidateDetail({
                                 value={data.cv_sources?.channel || "N/A"}
                             />
 
-                            <div>
+                            {/* <div>
                                 <label className="text-gray-500 font-medium">Trạng thái</label>
                                 <div className="mt-1">
                                     {getStatusBadge(data.status)}
                                 </div>
-                            </div>
+                            </div> */}
                         </div>
 
                         <div>
@@ -210,14 +208,6 @@ export default function CandidateDetail({
                             >
                                 <Edit className="w-4 h-4 mr-2" />
                                 Chỉnh sửa thông tin
-                            </Button>
-
-                            <Button
-                                className="flex-1 !bg-purple-600 !text-white !border !border-purple-600 !hover:bg-purple-700 !active:bg-purple-800 !shadow-sm !transition-colors"
-                                onClick={onAnalyzeCV}
-                            >
-                                <Brain className="w-4 h-4 mr-2" />
-                                Phân tích CV
                             </Button>
 
                             <Button

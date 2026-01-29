@@ -50,6 +50,7 @@ import { supabase } from "@/lib/supabaseClient"
 import { useCVItemsByCategory } from "@/hooks/useCVItemsByCategory"
 import { renderSelectItems } from "@/utils/renderSelectItems"
 import Pagination from "@/components/ui/pagination"
+import { title } from "process"
 
 // ==================== HELPER FUNCTIONS ====================
 
@@ -504,83 +505,12 @@ export function JobsPage() {
       });
   };
 
-  // ==================== FORM SUBMISSION ====================
-
-  // const handleSubmit = async () => {
-  //   if (!formData.title || !formData.department) {
-  //     alert('Vui lòng điền đầy đủ thông tin bắt buộc: Tiêu đề vị trí và Phòng ban');
-  //     return;
-  //   }
-
-  //   if (activeTab === 'manual') {
-  //     if (!formData.description || !formData.requirements || !formData.benefits) {
-  //       alert('Vui lòng điền đầy đủ: Mô tả công việc, Yêu cầu công việc và Quyền lợi');
-  //       return;
-  //     }
-  //   }
-
-  //   setIsSubmitting(true);
-
-  //   // ✅ CHỈ GỬI CÁC FIELD CÓ TRONG DATABASE
-  //   const dataToInsert = {
-  //     title: formData.title,
-  //     department: formData.department,
-  //     location: formData.location || null,
-  //     work_location: formData.work_location || null,
-  //     level: formData.level,
-  //     job_type: formData.job_type,
-  //     status: formData.status,
-  //     description: formData.description || null,
-  //     requirements: formData.requirements || null,
-  //     benefits: formData.benefits || null,
-  //     mandatory_requirements: formData.mandatory_requirements || null,
-  //     posted_date: formData.posted_date
-  //   };
-
-  //   const { data, error } = await supabase
-  //     .from('cv_jobs')
-  //     .insert([dataToInsert])
-  //     .select();
-
-  //   if (error) {
-  //     console.error('Error creating job:', error);
-  //     alert(`Có lỗi xảy ra khi tạo JD: ${error.message}`);
-  //   } else {
-  //     alert('✅ Tạo JD thành công!');
-  //     setIsDialogOpen(false);
-  //     setFormData({
-  //       title: '',
-  //       department: '',
-  //       location: '',
-  //       work_location: '',
-  //       level: 'Mid-level',
-  //       job_type: 'Full-time',
-  //       status: 'Bản nháp',
-  //       description: '',
-  //       requirements: '',
-  //       benefits: '',
-  //       mandatory_requirements: '',
-  //       posted_date: new Date().toISOString().split('T')[0],
-  //       position_item_id: '',
-  //       department_item_id: '',
-  //       level_item_id: '',
-  //       job_type_item_id: '',
-  //       work_location_item_id: '',
-  //     });
-  //     fetchJobs();
-  //   }
-
-  //   setIsSubmitting(false);
-  // };
-
   const handleSubmit = async () => {
-    // 1. Validate bắt buộc chung
     if (!formData.position_item_id || !formData.department_item_id) {
       alert("Vui lòng chọn Tiêu đề vị trí và Phòng ban");
       return;
     }
 
-    // 2. Validate riêng cho Manual
     if (activeTab === "manual") {
       if (
         !formData.description ||
@@ -594,7 +524,6 @@ export function JobsPage() {
 
     setIsSubmitting(true);
 
-    // 3. Payload CHUẨN theo DB
     const dataToInsert = {
       position_item_id: formData.position_item_id,
       department_item_id: formData.department_item_id,

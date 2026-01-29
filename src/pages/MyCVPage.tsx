@@ -75,15 +75,6 @@ import CandidateDetail from "@/components/candidates/CandidateDetail"
 import { useSearchParams } from "react-router-dom";
 import { sendInterviewInviteMail } from "@/services/email.service"
 
-const getStatusBadge = (status: string) => {
-  if (status === "Mới") return <Badge variant="outline" className="text-blue-600 border-blue-600 bg-blue-50">Mới</Badge>
-  if (status === "Sàng lọc") return <Badge variant="outline" className="text-yellow-600 border-yellow-600 bg-yellow-50">Sàng lọc</Badge>
-  if (status === "Phỏng vấn") return <Badge variant="outline" className="text-purple-600 border-purple-600 bg-purple-50">Phỏng vấn</Badge>
-  if (status === "Chấp nhận") return <Badge variant="outline" className="text-green-600 border-green-600 bg-green-50">Chấp nhận</Badge>
-  if (status === "Từ chối") return <Badge variant="outline" className="text-red-600 border-red-600 bg-red-50">Từ chối</Badge>
-  return <Badge variant="secondary">{status}</Badge>
-}
-
 const CATEGORY_INTERVIEW_ID = "061d5122-69af-42f9-a1c6-86bc912d06d7";
 
 interface Candidate {
@@ -143,15 +134,9 @@ export function MyCVPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [parsedData, setParsedData] = useState<ParsedCV | null>(null);
 
-  const [viewCandidate, setViewCandidate] = useState<Candidate | null>(null);
   const [editCandidate, setEditCandidate] = useState<Candidate | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<Candidate | null>(null);
-  const [viewCVCandidate, setViewCVCandidate] = useState<Candidate | null>(null);
-  const [analyzeCVCandidate, setAnalyzeCVCandidate] = useState<Candidate | null>(null);
-
   const [isLoadingEdit, setIsLoadingEdit] = useState(false);
-  const [isLoadingCV, setIsLoadingCV] = useState(false);
-  const [isLoadingAnalyze, setIsLoadingAnalyze] = useState(false);
 
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [mandatoryRequirementsMet, setMandatoryRequirementsMet] = useState(false);
@@ -674,36 +659,6 @@ export function MyCVPage() {
     setEditCandidate(candidate);
   };
 
-  const handleAnalyzeCV = async (candidate: Candidate) => {
-    setIsLoadingAnalyze(true);
-    try {
-      const { data, error } = await supabase
-        .from('cv_candidates')
-        .select('id, full_name, cv_url, cv_parsed_data, status, mandatory_requirements_met, mandatory_requirements_notes, cv_candidate_skills ( cv_skills ( id, name, category ) )')
-        .eq('id', candidate.id)
-        .single();
-
-      if (error) {
-        console.error('Error fetching CV analysis:', error);
-        alert('Không thể tải dữ liệu phân tích CV');
-        return;
-      }
-
-      if (data) {
-        if (!data.cv_parsed_data && !data.cv_url) {
-          alert('Ứng viên chưa có CV để phân tích');
-          return;
-        }
-        setAnalyzeCVCandidate(data as unknown as Candidate);
-      }
-    } catch (err) {
-      console.error('Error:', err);
-      alert('Có lỗi xảy ra');
-    } finally {
-      setIsLoadingAnalyze(false);
-    }
-  };
-
   const handleDeleteCandidate = (candidate: Candidate) => {
     setDeleteCandidate(candidate);
   };
@@ -769,9 +724,9 @@ export function MyCVPage() {
         candidate={candidates}
         onDeleteCV={() => handleDeleteCandidate(candidates[0])}
         onEditCandidate={() => handleEditCandidate(candidates[0])}
-        onAnalyzeCV={() => handleAnalyzeCV(candidates[0])}
       />
 
+      {/* Thêm CV mới Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -1189,7 +1144,6 @@ export function MyCVPage() {
         </DialogContent>
       </Dialog>
 
-
       {/* Dialog Chỉnh sửa ứng viên */}
       <Dialog open={!!editCandidate || isLoadingEdit} onOpenChange={() => { setEditCandidate(null); resetForm(); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -1256,109 +1210,6 @@ export function MyCVPage() {
                   {isSaving ? 'Đang lưu...' : 'Cập nhật'}
                 </Button>
               </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog Phân tích CV */}
-      <Dialog open={!!analyzeCVCandidate || isLoadingAnalyze} onOpenChange={() => setAnalyzeCVCandidate(null)}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Phân tích CV - {analyzeCVCandidate?.full_name}</DialogTitle>
-          </DialogHeader>
-          {isLoadingAnalyze ? (
-            <div className="text-center py-12">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-              <p className="text-gray-500 mt-4">Đang tải dữ liệu phân tích...</p>
-            </div>
-          ) : analyzeCVCandidate?.cv_parsed_data ? (
-            <div className="space-y-4">
-              <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                <h4 className="font-semibold text-blue-900 mb-2">Thông tin trích xuất từ CV</h4>
-                <div className="space-y-2 text-sm">
-                  {analyzeCVCandidate.cv_parsed_data.email && <div><span className="font-medium">Email:</span> {analyzeCVCandidate.cv_parsed_data.email}</div>}
-                  {analyzeCVCandidate.cv_parsed_data.phone && <div><span className="font-medium">Số điện thoại:</span> {analyzeCVCandidate.cv_parsed_data.phone}</div>}
-                  {analyzeCVCandidate.cv_parsed_data.university && <div><span className="font-medium">Trường học:</span> {analyzeCVCandidate.cv_parsed_data.university}</div>}
-
-                  {analyzeCVCandidate.cv_parsed_data.skills && analyzeCVCandidate.cv_parsed_data.skills.length > 0 && (
-                    <div>
-                      <span className="font-medium">Kỹ năng phát hiện từ CV:</span>
-                      <div className="flex flex-wrap gap-2 mt-2">
-                        {analyzeCVCandidate.cv_parsed_data.skills.map((skill: string, idx: number) => (
-                          <Badge key={idx} variant="outline" className="bg-white">{skill}</Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {analyzeCVCandidate.mandatory_requirements_met !== undefined && (
-                <div className={`p-4 border-2 rounded-lg ${analyzeCVCandidate.mandatory_requirements_met
-                  ? 'bg-green-50 border-green-200'
-                  : 'bg-amber-50 border-amber-200'
-                  }`}>
-                  <div className="flex items-start gap-2">
-                    {analyzeCVCandidate.mandatory_requirements_met ? (
-                      <CheckCircle2 className="w-5 h-5 text-green-600 mt-0.5" />
-                    ) : (
-                      <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5" />
-                    )}
-                    <div>
-                      <h4 className={`font-semibold mb-1 ${analyzeCVCandidate.mandatory_requirements_met
-                        ? 'text-green-900'
-                        : 'text-amber-900'
-                        }`}>
-                        {analyzeCVCandidate.mandatory_requirements_met
-                          ? 'Ứng viên đáp ứng yêu cầu bắt buộc'
-                          : 'Chưa xác nhận yêu cầu bắt buộc'}
-                      </h4>
-                      {analyzeCVCandidate.mandatory_requirements_notes && (
-                        <p className="text-sm text-gray-700 mt-1">
-                          {analyzeCVCandidate.mandatory_requirements_notes}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {analyzeCVCandidate.cv_candidate_skills && analyzeCVCandidate.cv_candidate_skills.length > 0 && (
-                <div className="p-4 bg-green-50 border border-green-200 rounded-lg">
-                  <h4 className="font-semibold text-green-900 mb-2">Kỹ năng đã lưu trong hệ thống</h4>
-                  <div className="flex flex-wrap gap-2">
-                    {analyzeCVCandidate.cv_candidate_skills.map((item: any, idx: number) => (
-                      <Badge key={idx} variant="outline" className="bg-white text-green-700 border-green-200">
-                        {item.cv_skills.name}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="p-4 bg-gray-50 rounded-lg">
-                <h4 className="font-semibold mb-2">Đánh giá tổng quan</h4>
-                <div className="space-y-2 text-sm text-gray-700">
-                  <p>• Độ hoàn thiện thông tin: {analyzeCVCandidate.cv_parsed_data.email && analyzeCVCandidate.cv_parsed_data.phone ? 'Tốt' : 'Cần bổ sung'}</p>
-                  <p>• Số kỹ năng phát hiện: {analyzeCVCandidate.cv_parsed_data.skills?.length || 0}</p>
-                  <p>• Số kỹ năng đã lưu: {analyzeCVCandidate.cv_candidate_skills?.length || 0}</p>
-                  <p>• Yêu cầu bắt buộc: {analyzeCVCandidate.mandatory_requirements_met ? '✓ Đã đáp ứng' : '⚠️ Chưa xác nhận'}</p>
-                  <p>• Trạng thái hiện tại: {analyzeCVCandidate.status}</p>
-                </div>
-              </div>
-
-              {analyzeCVCandidate.cv_parsed_data.fullText && (
-                <div className="p-4 bg-gray-50 rounded-lg max-h-60 overflow-y-auto">
-                  <h4 className="font-semibold mb-2">Nội dung CV (preview)</h4>
-                  <p className="text-sm text-gray-600 whitespace-pre-wrap">{analyzeCVCandidate.cv_parsed_data.fullText.substring(0, 500)}...</p>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="text-center py-12">
-              <Brain className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-              <p className="text-gray-500">Chưa có dữ liệu phân tích CV</p>
             </div>
           )}
         </DialogContent>
