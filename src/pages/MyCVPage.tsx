@@ -137,6 +137,8 @@ export function MyCVPage() {
   const [sources, setSources] = useState<{ id: string; code: string; channel: string }[]>([]);
   const [jobDialogOpen, setJobDialogOpen] = useState(false);
 
+  const [selectedJobs, setSelectedJobs] = useState<Job[]>([]);
+
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
@@ -187,24 +189,6 @@ export function MyCVPage() {
   useEffect(() => {
     fetchCandidates();
   }, []);
-
-  // useEffect(() => {
-  //   async function getJobs() {
-  //     const { data, error } = await supabase
-  //       .from('cv_jobs')
-  //       .select('id, title, level, department, description, requirements, benefits, mandatory_requirements, job_type, work_location, location, status')
-  //       .eq('status', 'published')
-  //       .order('title');
-
-  //     if (data) {
-  //       setJobs(data);
-  //     }
-  //     if (error) {
-  //       console.error('Error fetching jobs:', error);
-  //     }
-  //   }
-  //   getJobs();
-  // }, []);
 
   useEffect(() => {
     async function getJobs() {
@@ -600,6 +584,15 @@ export function MyCVPage() {
             .map(j => j.level?.name || '')
             .join(', ');
 
+          const selectedJobs = jobs.filter(job =>
+            formData.job_ids.includes(job.id)
+          );
+
+          const jobDisplayTitles = selectedJobs.map(job =>
+            job.level?.name
+              ? `${job.title} (${job.level.name})`
+              : job.title
+          );
           await sendInterviewInviteMail({
             to: formData.email,
             categoryId: CATEGORY_INTERVIEW_ID,
@@ -607,8 +600,7 @@ export function MyCVPage() {
             data: {
               full_name: formData.full_name,
               email: formData.email,
-              job_titles: jobTitles,
-              job_levels: jobLevels,
+              job_positions: jobDisplayTitles.join(", "),
               submitted_at: new Date().toLocaleString("vi-VN"),
               year: new Date().getFullYear()
             }
@@ -778,6 +770,14 @@ export function MyCVPage() {
     setIsDialogOpen(true);
   };
 
+  const handleToggleSelect = (job: Job) => {
+    setSelectedJobs(prev =>
+      prev.some(j => j.id === job.id)
+        ? prev.filter(j => j.id !== job.id)
+        : [...prev, job]
+    );
+  };
+
   return (
     <div className="min-h-screen bg-gray-50/50 p-6 space-y-6">
       <div className="flex items-center justify-between">
@@ -785,17 +785,6 @@ export function MyCVPage() {
           <h1 className="text-2xl font-bold">Quản lý CV của tôi</h1>
           <p className="text-sm text-muted-foreground">Quản lý và theo dõi CV của tôi</p>
         </div>
-        {/* <div className="flex items-center gap-2">
-          {candidates.length < 1 && (
-            <Button
-              className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
-              onClick={() => setIsDialogOpen(true)}
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              Thêm CV của tôi
-            </Button>
-          )}
-        </div> */}
       </div>
 
       {candidates.length > 0 ? (
@@ -815,6 +804,51 @@ export function MyCVPage() {
             </p>
           </div>
 
+          {selectedJobs.length > 0 && (
+            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
+              <div
+                className="
+        flex items-center gap-4
+        bg-white border border-blue-200
+        shadow-xl rounded-2xl
+        px-6 py-4
+        backdrop-blur
+      "
+              >
+                {/* Text */}
+                <div className="text-sm">
+                  <p className="font-semibold text-gray-900">
+                    Đã chọn {selectedJobs.length} vị trí
+                  </p>
+                  <p className="text-gray-500 text-xs">
+                    Ứng tuyển cùng lúc chỉ với 1 lần
+                  </p>
+                </div>
+
+                {/* Button */}
+                <Button
+                  size="lg"
+                  className="
+                    !bg-gradient-to-r from-blue-600 to-indigo-600
+                    hover:from-blue-700 hover:to-indigo-700
+                    !text-white !border-0
+                    shadow-md hover:shadow-lg
+                    transition
+                  "
+                  onClick={() => {
+                    setFormData(prev => ({
+                      ...prev,
+                      job_ids: selectedJobs.map(j => j.id),
+                    }));
+                    setIsDialogOpen(true);
+                  }}
+                >
+                  Ứng tuyển ngay
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {jobs
               .filter(job => job.status === "published")
@@ -828,6 +862,10 @@ export function MyCVPage() {
                   }}
                   onApply={(job) => {
                     handleApplyNow(job);
+                  }}
+                  selected={selectedJobs.some(j => j.id === job.id)}
+                  onToggleSelect={(job) => {
+                    handleToggleSelect(job);
                   }}
                 />
               ))}
