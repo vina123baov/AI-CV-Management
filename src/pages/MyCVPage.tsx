@@ -195,34 +195,33 @@ export function MyCVPage() {
       const { data, error } = await supabase
         .from("cv_jobs")
         .select(`
-        id,
-        title,
-        description,
-        requirements,
-        benefits,
-        mandatory_requirements,
-        status,
+          id,
+          title,
+          description,
+          requirements,
+          benefits,
+          mandatory_requirements,
+          status,
 
-        department:department_item_id (
-          id,
-          name
-        ),
-        level:level_item_id (
-          id,
-          name
-        ),
-        job_type:job_type_item_id (
-          id,
-          name
-        ),
-        work_location:work_location_item_id (
-          id,
-          name
-        )
-      `)
-        .eq("status", "published")
-        .order("title");
-
+          department:department_item_id (
+            id,
+            name
+          ),
+          level:level_item_id (
+            id,
+            name
+          ),
+          job_type:job_type_item_id (
+            id,
+            name
+          ),
+          work_location:work_location_item_id (
+            id,
+            name
+          )
+        `)
+          .eq("status", "published")
+          .order("title");
       if (error) {
         console.error("Error fetching jobs:", error);
         return;

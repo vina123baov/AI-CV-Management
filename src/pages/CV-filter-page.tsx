@@ -92,11 +92,11 @@ async function analyzeWithGPT4o(
         },
         jobs: jobs.map((job: any) => ({
           id: job.id,
-          title: job.title,
-          department: job.department,
-          level: job.level,
-          job_type: job.job_type,
-          work_location: job.work_location,
+          title: job.postion?.name || job.title,
+          department: job.department?.name,
+          level: job.level?.name,
+          job_type: job.job_type?.name,
+          work_location: job.work_location?.name,
           location: job.location,
           description: job.description,
           requirements: job.requirements,
@@ -174,7 +174,35 @@ export default function PotentialCandidatesPage() {
 
       const { data: jobsData, error: jobsError } = await supabase
         .from("cv_jobs")
-        .select("*")
+        .select(`
+          id,
+          title,
+          description,
+          requirements,
+          benefits,
+          mandatory_requirements,
+          status,
+          position:position_item_id (
+            id,
+            name
+          ),
+          department:department_item_id (
+            id,
+            name
+          ),
+          level:level_item_id (
+            id,
+            name
+          ),
+          job_type:job_type_item_id (
+            id,
+            name
+          ),
+          work_location:work_location_item_id (
+            id,
+            name
+          )
+        `)
         .eq("status", "published")
         .order("title")
 
@@ -186,7 +214,18 @@ export default function PotentialCandidatesPage() {
         .select(`
           *,
           cv_candidate_jobs (
-            cv_jobs ( id, title, level )
+            cv_jobs ( 
+              id, 
+              title, 
+              position:position_item_id (
+                id,
+                name
+              ),
+              level:level_item_id (
+                id,
+                name
+              )
+            )
           ),
           cv_candidate_skills (
             cv_skills (
@@ -202,25 +241,6 @@ export default function PotentialCandidatesPage() {
       if (candidatesError) throw candidatesError
 
       console.log('📊 Total candidates from DB:', candidatesData?.length || 0);
-
-      // const parsedCandidates = (candidatesData || []).map((c: any) => {
-      //   const analysisResult = c.cv_parsed_data?.analysis_result || null;
-
-      //   // Find the score for the applied job position, not the best match (Logic V1)
-      //   let appliedJobScore = 0;
-      //   if (analysisResult?.all_matches && c.job_id) {
-      //     const appliedJobMatch = analysisResult.all_matches.find(
-      //       (match: any) => match.job_id === c.job_id
-      //     );
-      //     appliedJobScore = appliedJobMatch?.match_score || 0;
-      //   }
-
-      //   return {
-      //     ...c,
-      //     analysis_result: analysisResult,
-      //     overall_score: appliedJobScore,
-      //   };
-      // })
 
       const parsedCandidates = (candidatesData || []).map((c: any) => {
         const analysisResult = c.cv_parsed_data?.analysis_result || null;
@@ -442,13 +462,6 @@ export default function PotentialCandidatesPage() {
         experience: candidate.experience,
       }
 
-      // const analysisResult = await analyzeWithGPT4o(
-      //   cvText,
-      //   cvData,
-      //   jobs,
-      //   candidate.job_id
-      // )
-
       const appliedJobIds =
         candidate.cv_candidate_jobs?.map(
           (j: any) => j.cv_jobs?.id
@@ -507,27 +520,6 @@ export default function PotentialCandidatesPage() {
   const handleCreateInterview = (candidate: any) => {
     navigate(`/phong-van?create=true&candidateId=${candidate.id}`);
   };
-
-  // ✅ FROM V1: Filtered candidates với match filter (Advanced)
-  // const filteredCandidates = React.useMemo(() => {
-  //   return candidates.filter((c) => {
-  //     // Job filter
-  //     if (selectedJob !== "all" && c.job_id !== selectedJob) return false
-
-  //     // Match filter
-  //     if (matchFilter === "perfect") {
-  //       return c.analysis_result?.best_match?.job_id === c.cv_jobs?.id
-  //     }
-  //     if (matchFilter === "mismatch") {
-  //       return c.analysis_result && c.analysis_result.best_match?.job_id !== c.cv_jobs?.id
-  //     }
-  //     if (matchFilter === "not-analyzed") {
-  //       return !c.analysis_result
-  //     }
-
-  //     return true
-  //   })
-  // }, [candidates, selectedJob, matchFilter])
 
   const filteredCandidates = React.useMemo(() => {
     return candidates.filter((c) => {
@@ -749,7 +741,7 @@ export default function PotentialCandidatesPage() {
                 <option value="all">Tất cả vị trí</option>
                 {jobs.map((job) => (
                   <option key={job.id} value={job.id}>
-                    {job.title} - {job.level}
+                    {job.position?.name} - {job.level?.name}
                   </option>
                 ))}
               </select>
@@ -816,7 +808,7 @@ export default function PotentialCandidatesPage() {
                   candidate.cv_candidate_jobs?.map((j: { cv_jobs: any }) => {
                     const job = j.cv_jobs
                     if (!job) return null
-                    return `${job.title}${job.level ? ` (${job.level})` : ""}`
+                    return `${job.position?.name}${job.level?.name ? ` (${job.level.name})` : ""}`
                   }).filter(Boolean) ?? []
 
                 console.log('🔍 Candidate applied jobs:', appliedJobs);
@@ -1017,91 +1009,6 @@ export default function PotentialCandidatesPage() {
                 <Progress value={selectedCandidate.analysis_result.overall_score || 0} className="h-3" />
               </div>
 
-              {/* Best Match Section */}
-              {/* {selectedCandidate.analysis_result?.best_match && (
-                <div className={`rounded-xl p-5 border-2 ${selectedCandidate.cv_jobs?.id === selectedCandidate.analysis_result.best_match.job_id
-                  ? 'bg-gradient-to-br from-emerald-50 to-emerald-100/50 border-emerald-300'
-                  : 'bg-gradient-to-br from-amber-50 to-amber-100/50 border-amber-300'
-                  }`}>
-                  <div className="flex items-center gap-2 mb-4">
-                    {selectedCandidate.cv_jobs?.id === selectedCandidate.analysis_result.best_match.job_id ? (
-                      <CheckCircle className="h-6 w-6 text-emerald-600" />
-                    ) : (
-                      <AlertCircle className="h-6 w-6 text-amber-600" />
-                    )}
-                    <h4 className={`font-semibold text-lg ${selectedCandidate.cv_jobs?.id === selectedCandidate.analysis_result.best_match.job_id
-                      ? 'text-emerald-900'
-                      : 'text-amber-900'
-                      }`}>
-                      {selectedCandidate.cv_jobs?.id === selectedCandidate.analysis_result.best_match.job_id
-                        ? 'Vị trí Apply là phù hợp nhất'
-                        : 'Gợi ý vị trí phù hợp hơn'}
-                    </h4>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between p-3 bg-white/70 rounded-lg">
-                      <div className="flex-1">
-                        <p className="text-sm text-gray-600 mb-1">Vị trí phù hợp nhất:</p>
-                        <p className="font-semibold text-lg text-gray-900">
-                          {selectedCandidate.analysis_result.best_match.job_title}
-                        </p>
-                      </div>
-                      <Badge className={`text-base font-bold px-3 py-1 ${selectedCandidate.cv_jobs?.id === selectedCandidate.analysis_result.best_match.job_id
-                        ? 'bg-emerald-100 text-emerald-700 border-emerald-300'
-                        : 'bg-amber-100 text-amber-700 border-amber-300'
-                        }`}>
-                        {selectedCandidate.analysis_result.best_match.match_score}%
-                      </Badge>
-                    </div>
-
-                    {selectedCandidate.cv_jobs?.id === selectedCandidate.analysis_result.best_match.job_id ? (
-                      <div className="bg-emerald-100/50 rounded-lg p-4 border border-emerald-200">
-                        <p className="text-sm text-emerald-800 font-medium flex items-center gap-2">
-                          <CheckCircle className="h-5 w-5" />
-                          Ứng viên đã apply đúng vị trí có độ phù hợp cao nhất trong hệ thống
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <div className="bg-white/70 rounded-lg p-3 border border-gray-200">
-                          <p className="text-xs text-gray-600 mb-1">Vị trí đã apply:</p>
-                          <div className="flex items-center justify-between">
-                            <p className="font-medium text-gray-900">{selectedCandidate.cv_jobs?.title}</p>
-                            {(() => {
-                              const appliedJobMatch = selectedCandidate.analysis_result.all_matches.find(
-                                (match: JobMatchResult) => match.job_id === selectedCandidate.cv_jobs?.id
-                              );
-                              return appliedJobMatch ? (
-                                <Badge variant="outline" className="text-xs">
-                                  {appliedJobMatch.match_score}% match
-                                </Badge>
-                              ) : null;
-                            })()}
-                          </div>
-                        </div>
-
-                        <div className="bg-amber-100/50 rounded-lg p-4 border border-amber-200">
-                          <p className="text-sm text-amber-800 font-medium flex items-center gap-2 mb-2">
-                            <Sparkles className="h-5 w-5" />
-                            Khuyến nghị
-                          </p>
-                          <p className="text-sm text-amber-700">
-                            Xem xét chuyển ứng viên sang vị trí <span className="font-semibold">{selectedCandidate.analysis_result.best_match.job_title}</span> để tận dụng tốt hơn năng lực và kinh nghiệm của họ.
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="bg-white/70 rounded-lg p-4">
-                      <p className="text-sm text-gray-700 leading-relaxed">
-                        {selectedCandidate.analysis_result.best_match.recommendation}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )} */}
-
               {selectedCandidate.analysis_result?.best_match && (() => {
                 const status = getBestMatchStatus(selectedCandidate)
                 if (!status) return null
@@ -1169,8 +1076,8 @@ export default function PotentialCandidatesPage() {
 
                           return (
                             <Badge key={j.cv_jobs.id} variant="outline" className="text-sm">
-                              {j.cv_jobs.title}
-                              {j.cv_jobs.level ? ` (${j.cv_jobs.level})` : ""}
+                              {j.cv_jobs.position?.name}
+                              {j.cv_jobs.level?.name ? ` (${j.cv_jobs.level.name})` : ""}
                               {match && (
                                 <span className="ml-1 text-gray-500">
                                   · {match.match_score}%
@@ -1220,12 +1127,11 @@ export default function PotentialCandidatesPage() {
               {/* Tabs */}
               {selectedCandidate.analysis_result?.all_matches && (
                 <Tabs defaultValue="strengths" className="w-full">
-                  <TabsList className="grid w-full grid-cols-3">
+                  <TabsList className="grid w-full grid-cols-3 gap-2">
                     <TabsTrigger value="strengths">Điểm mạnh</TabsTrigger>
                     <TabsTrigger value="weaknesses">Điểm yếu</TabsTrigger>
                     <TabsTrigger value="matches">Gợi ý khác</TabsTrigger>
                   </TabsList>
-
                   <TabsContent value="strengths" className="space-y-3">
                     <div className="bg-gradient-to-br from-emerald-50 to-emerald-100/50 p-5 rounded-xl border border-emerald-200">
                       <h4 className="font-semibold text-emerald-900 mb-3 flex items-center gap-2">
