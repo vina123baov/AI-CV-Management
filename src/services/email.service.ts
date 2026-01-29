@@ -1,7 +1,7 @@
 type SendInterviewInviteParams = {
   to: string
   categoryId: string
-  action: "create" | "edit" | "cancel" | "reminder" | "confirm"
+  action: "create" | "edit" | "cancel" | "reminder" | "confirm" | "thank"
   data: Record<string, any>
 }
 

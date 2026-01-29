@@ -76,6 +76,7 @@ import { useCandidates } from "@/hooks/useCandidates"
 import Pagination from "@/components/ui/pagination"
 import { formatDateTimeVN } from "@/utils/date"
 import { getRoleInfo } from "@/utils/role"
+import { deepSanitize } from "@/utils/deepSanitize"
 
 const getStatusBadge = (status: string) => {
   if (status === "new") return <Badge variant="outline" className="text-blue-600 border-blue-600 bg-blue-50">Mới</Badge>
@@ -575,21 +576,6 @@ export function CandidatesPage() {
   const handleRemoveFile = () => {
     setSelectedFile(null);
     setParsedData(null);
-  };
-
-  const deepSanitize = (obj: any): any => {
-    if (typeof obj === "string") {
-      return obj.replace(/\u0000/g, "").trim();
-    }
-    if (Array.isArray(obj)) {
-      return obj.map(deepSanitize);
-    }
-    if (typeof obj === "object" && obj !== null) {
-      return Object.fromEntries(
-        Object.entries(obj).map(([k, v]) => [k, deepSanitize(v)])
-      );
-    }
-    return obj;
   };
 
   const handleSubmit = async () => {

@@ -74,8 +74,12 @@ import { create } from "domain"
 import CandidateDetail from "@/components/candidates/CandidateDetail"
 import { useSearchParams } from "react-router-dom";
 import { sendInterviewInviteMail } from "@/services/email.service"
+import { JobApplyCard } from "@/components/candidates/JobApplyCard"
+import type { Job } from "@/types/job"
+import { JobDetailDialog } from "@/components/candidates/JobDetailDialog"
+import { deepSanitize } from "@/utils/deepSanitize"
 
-const CATEGORY_INTERVIEW_ID = "061d5122-69af-42f9-a1c6-86bc912d06d7";
+const CATEGORY_INTERVIEW_ID = "d5cb1d28-e314-4393-b8b8-05905a1a88a1";
 
 interface Candidate {
   id: string;
@@ -109,20 +113,6 @@ interface Candidate {
   }[];
 }
 
-interface Job {
-  id: string;
-  title: string;
-  level: string;
-  department: string;
-  description: string;
-  requirements: string;
-  benefits: string;
-  mandatory_requirements?: string;
-  job_type: string;
-  work_location: string;
-  location: string;
-}
-
 export function MyCVPage() {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -145,6 +135,7 @@ export function MyCVPage() {
   const { user, loading: authLoading } = useAuth()
   const [searchParams] = useSearchParams();
   const [sources, setSources] = useState<{ id: string; code: string; channel: string }[]>([]);
+  const [jobDialogOpen, setJobDialogOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     full_name: '',
@@ -197,20 +188,73 @@ export function MyCVPage() {
     fetchCandidates();
   }, []);
 
+  // useEffect(() => {
+  //   async function getJobs() {
+  //     const { data, error } = await supabase
+  //       .from('cv_jobs')
+  //       .select('id, title, level, department, description, requirements, benefits, mandatory_requirements, job_type, work_location, location, status')
+  //       .eq('status', 'published')
+  //       .order('title');
+
+  //     if (data) {
+  //       setJobs(data);
+  //     }
+  //     if (error) {
+  //       console.error('Error fetching jobs:', error);
+  //     }
+  //   }
+  //   getJobs();
+  // }, []);
+
   useEffect(() => {
     async function getJobs() {
       const { data, error } = await supabase
-        .from('cv_jobs')
-        .select('id, title, level, department, description, requirements, benefits, mandatory_requirements, job_type, work_location, location')
-        .order('title');
+        .from("cv_jobs")
+        .select(`
+        id,
+        title,
+        description,
+        requirements,
+        benefits,
+        mandatory_requirements,
+        status,
 
-      if (data) {
-        setJobs(data);
-      }
+        department:department_item_id (
+          id,
+          name
+        ),
+        level:level_item_id (
+          id,
+          name
+        ),
+        job_type:job_type_item_id (
+          id,
+          name
+        ),
+        work_location:work_location_item_id (
+          id,
+          name
+        )
+      `)
+        .eq("status", "published")
+        .order("title");
+
       if (error) {
-        console.error('Error fetching jobs:', error);
+        console.error("Error fetching jobs:", error);
+        return;
       }
+
+      setJobs(
+        (data ?? []).map((job: any) => ({
+          ...job,
+          department: Array.isArray(job.department) ? job.department[0] : job.department,
+          level: Array.isArray(job.level) ? job.level[0] : job.level,
+          job_type: Array.isArray(job.job_type) ? job.job_type[0] : job.job_type,
+          work_location: Array.isArray(job.work_location) ? job.work_location[0] : job.work_location,
+        }))
+      );
     }
+
     getJobs();
   }, []);
 
@@ -235,10 +279,6 @@ export function MyCVPage() {
       const job = jobs.find(j => j.id === firstJobId);
 
       setSelectedJob(job || null);
-
-      if (job?.mandatory_requirements) {
-        setCurrentTab('requirements');
-      }
     } else {
       setSelectedJob(null);
       setMandatoryRequirementsMet(false);
@@ -256,12 +296,20 @@ export function MyCVPage() {
       cv_jobs ( id, title, level ),
       cv_candidate_jobs (
         job_id,
-        cv_jobs ( id, title, level )
+        cv_jobs ( 
+          id, 
+          title, 
+          level:level_item_id (
+            id,
+            name
+          )
+        )
       ),
       cv_candidate_skills ( 
         cv_skills ( id, name, category )
       ),
-      cv_sources ( id, code, channel )
+      cv_sources ( id, code, channel ),
+      cv_interviews ( id, interview_date, status )
     `)
       .eq('created_by', user.id)
       .order('created_at', { ascending: false });
@@ -458,7 +506,7 @@ export function MyCVPage() {
 
         cvUrl = publicUrlData.publicUrl;
         cvFileName = selectedFile.name;
-        parsedCV = parsedData;
+        parsedCV = parsedData ? deepSanitize(parsedData) : null;
       }
 
       const { data: candidate, error: candidateError } = await supabase
@@ -472,7 +520,7 @@ export function MyCVPage() {
           education: formData.education || null,
           university: formData.university || null,
           job_id: null,
-          status: 'Mới',
+          status: 'new',
           cv_url: cvUrl,
           cv_file_name: cvFileName,
           cv_parsed_data: parsedCV,
@@ -519,7 +567,14 @@ export function MyCVPage() {
         .select(`
         *,
         cv_candidate_jobs (
-          cv_jobs ( id, title, level )
+          cv_jobs ( 
+            id, 
+            title, 
+            level:level_item_id (
+              id,
+              name
+            )
+          )
         ),
         cv_candidate_skills (
           cv_skills ( id, name, category )
@@ -540,14 +595,20 @@ export function MyCVPage() {
             .map(j => j.title)
             .join(', ');
 
+          const jobLevels = jobs
+            .filter(j => formData.job_ids.includes(j.id))
+            .map(j => j.level?.name || '')
+            .join(', ');
+
           await sendInterviewInviteMail({
             to: formData.email,
             categoryId: CATEGORY_INTERVIEW_ID,
-            action: "create",
+            action: "thank",
             data: {
               full_name: formData.full_name,
               email: formData.email,
               job_titles: jobTitles,
+              job_levels: jobLevels,
               submitted_at: new Date().toLocaleString("vi-VN"),
               year: new Date().getFullYear()
             }
@@ -602,7 +663,14 @@ export function MyCVPage() {
         *,
         cv_candidate_jobs (
           job_id,
-          cv_jobs ( id, title, level )
+          cv_jobs ( 
+            id, 
+            title, 
+            level:level_item_id (
+              id,
+              name
+            )
+          )
         ),
         cv_candidate_skills (
           cv_skills ( id, name, category )
@@ -700,6 +768,16 @@ export function MyCVPage() {
 
   console.log("formData:", formData);
 
+  const handleApplyNow = (job: Job) => {
+    handleInputChange("job_ids", [job.id]);
+
+    setCurrentTab("basic");
+    setMandatoryRequirementsMet(false);
+    setShowRequirementsWarning(false);
+
+    setIsDialogOpen(true);
+  };
+
   return (
     <div className="min-h-screen bg-gray-50/50 p-6 space-y-6">
       <div className="flex items-center justify-between">
@@ -707,7 +785,7 @@ export function MyCVPage() {
           <h1 className="text-2xl font-bold">Quản lý CV của tôi</h1>
           <p className="text-sm text-muted-foreground">Quản lý và theo dõi CV của tôi</p>
         </div>
-        <div className="flex items-center gap-2">
+        {/* <div className="flex items-center gap-2">
           {candidates.length < 1 && (
             <Button
               className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
@@ -717,14 +795,45 @@ export function MyCVPage() {
               Thêm CV của tôi
             </Button>
           )}
-        </div>
+        </div> */}
       </div>
 
-      <CandidateDetail
-        candidate={candidates}
-        onDeleteCV={() => handleDeleteCandidate(candidates[0])}
-        onEditCandidate={() => handleEditCandidate(candidates[0])}
-      />
+      {candidates.length > 0 ? (
+        <CandidateDetail
+          candidate={candidates}
+          onDeleteCV={() => handleDeleteCandidate(candidates[0])}
+          onEditCandidate={() => handleEditCandidate(candidates[0])}
+        />
+      ) : (
+        <div className="space-y-6">
+          <div className="text-center space-y-2">
+            <h2 className="text-2xl font-bold text-gray-900">
+              Bạn chưa ứng tuyển vị trí nào
+            </h2>
+            <p className="text-gray-500">
+              Hãy chọn một vị trí bên dưới để ứng tuyển
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            {jobs
+              .filter(job => job.status === "published")
+              .map(job => (
+                <JobApplyCard
+                  key={job.id}
+                  job={job}
+                  onViewDetail={(job) => {
+                    setSelectedJob(job);
+                    setJobDialogOpen(true);
+                  }}
+                  onApply={(job) => {
+                    handleApplyNow(job);
+                  }}
+                />
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Thêm CV mới Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -842,7 +951,7 @@ export function MyCVPage() {
                                 }}
                               />
                               <span className="text-sm">
-                                {job.title} - {job.level}
+                                {job.title} - {job.level?.name || 'Không xác định'}
                               </span>
                             </div>
                           );
@@ -1232,6 +1341,16 @@ export function MyCVPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <JobDetailDialog
+        job={selectedJob}
+        open={jobDialogOpen}
+        onClose={() => setJobDialogOpen(false)}
+        onApply={(job) => {
+          setJobDialogOpen(false);
+          handleApplyNow(job);
+        }}
+      />
     </div>
   );
 }

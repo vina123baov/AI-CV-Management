@@ -10,7 +10,10 @@ import {
     UserX,
     Edit,
     Brain,
+    Calendar,
 } from "lucide-react";
+import { useState } from "react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 
 const getInitials = (name?: string) => {
     if (!name) return "NA";
@@ -28,25 +31,6 @@ const formatDate = (date?: string) => {
     return new Date(date).toLocaleDateString("vi-VN");
 };
 
-const getStatusBadge = (status?: string) => {
-    if (!status) return <Badge variant="outline">N/A</Badge>;
-
-    switch (status) {
-        case "Mới":
-            return <Badge className="bg-blue-100 text-blue-700">Mới</Badge>;
-        case "Đã liên hệ":
-            return <Badge className="bg-purple-100 text-purple-700">Đã liên hệ</Badge>;
-        case "Phỏng vấn":
-            return <Badge className="bg-orange-100 text-orange-700">Phỏng vấn</Badge>;
-        case "Đạt":
-            return <Badge className="bg-green-100 text-green-700">Đạt</Badge>;
-        case "Từ chối":
-            return <Badge className="bg-red-100 text-red-700">Từ chối</Badge>;
-        default:
-            return <Badge variant="secondary">{status}</Badge>;
-    }
-};
-
 export default function CandidateDetail({
     candidate,
     onDeleteCV,
@@ -57,6 +41,17 @@ export default function CandidateDetail({
     onEditCandidate?: () => void;
 }) {
     const data = Array.isArray(candidate) ? candidate[0] : candidate;
+    const [showInterviewDialog, setShowInterviewDialog] = useState(false);
+    const hasInterview = data.cv_interviews?.length > 0;
+
+    const handleDeleteClick = () => {
+        if (hasInterview) {
+            setShowInterviewDialog(true);
+            return;
+        }
+
+        onDeleteCV();
+    };
 
     if (!data) {
         return (
@@ -104,12 +99,21 @@ export default function CandidateDetail({
                                 <h2 className="text-xl font-bold">{data.full_name}</h2>
                                 <p className="text-sm text-gray-500">{data.email || "N/A"}</p>
 
-                                {data.mandatory_requirements_met && (
-                                    <Badge className="mt-1 bg-green-100 text-green-700 inline-flex items-center gap-1">
-                                        <CheckCircle2 className="w-3 h-3" />
-                                        Đáp ứng yêu cầu
-                                    </Badge>
-                                )}
+                                <div className="flex items-center gap-2 mt-1">
+                                    {data.mandatory_requirements_met && (
+                                        <Badge className="mt-1 bg-green-100 text-green-700 inline-flex items-center gap-1">
+                                            <CheckCircle2 className="w-3 h-3" />
+                                            Đáp ứng yêu cầu
+                                        </Badge>
+                                    )}
+
+                                    {hasInterview && (
+                                        <Badge className="mt-1 bg-blue-100 text-blue-700 inline-flex items-center gap-1">
+                                            <Calendar className="w-3 h-3" />
+                                            Đã có lịch phỏng vấn
+                                        </Badge>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -145,12 +149,6 @@ export default function CandidateDetail({
                                 value={data.cv_sources?.channel || "N/A"}
                             />
 
-                            {/* <div>
-                                <label className="text-gray-500 font-medium">Trạng thái</label>
-                                <div className="mt-1">
-                                    {getStatusBadge(data.status)}
-                                </div>
-                            </div> */}
                         </div>
 
                         <div>
@@ -167,7 +165,7 @@ export default function CandidateDetail({
                                                 {cj.cv_jobs.title}
                                                 {cj.cv_jobs.level && (
                                                     <span className="text-gray-500">
-                                                        {" "}({cj.cv_jobs.level})
+                                                        {" "}({cj.cv_jobs?.level?.name})
                                                     </span>
                                                 )}
                                             </span>
@@ -212,15 +210,38 @@ export default function CandidateDetail({
 
                             <Button
                                 className="flex-1 !bg-red-600 !text-white !hover:bg-red-700 !active:bg-red-800 !border !border-red-600 !shadow-sm !transition-colors"
-                                onClick={onDeleteCV}
+                                onClick={handleDeleteClick}
                             >
                                 <Trash2 className="w-4 h-4 mr-2" />
-                                Xóa CV 
+                                Xóa CV
                             </Button>
                         </div>
                     </div>
-
                 </div>
+                <Dialog open={showInterviewDialog} onOpenChange={setShowInterviewDialog}>
+                    <DialogContent className="max-w-md">
+                        <DialogHeader>
+                            <DialogTitle className="text-red-600">
+                                Không thể xóa CV
+                            </DialogTitle>
+                        </DialogHeader>
+
+                        <div className="text-sm text-gray-600 leading-relaxed">
+                            Ứng viên này <strong>đã được lên lịch phỏng vấn</strong>.
+                            <br />
+                            Bạn không thể xóa <strong>CV</strong> này.
+                        </div>
+
+                        <DialogFooter>
+                            <Button
+                                variant="outline"
+                                onClick={() => setShowInterviewDialog(false)}
+                            >
+                                Đã hiểu
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
 
             </div>
         </div>

@@ -472,15 +472,6 @@ export function ReviewsPage() {
         throw candidateUpdateError;
       }
 
-      // const { error: interviewUpdateError } = await supabase
-      //   .from("cv_interviews")
-      //   .update({ status: "approved" })
-      //   .eq("id", interview.id);
-
-      // if (interviewUpdateError) {
-      //   throw interviewUpdateError;
-      // }
-
       const { error: reviewUpdateError } = await supabase
         .from("cv_interview_reviews")
         .upsert(
