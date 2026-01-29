@@ -71,7 +71,18 @@ export const useCandidates = (pageSize = 10) => {
                     `
                     *,
                     cv_candidate_jobs (
-                        cv_jobs ( id, title, level )
+                        cv_jobs ( 
+                            id, 
+                            title, 
+                            position:position_item_id (
+                                id,
+                                name
+                            ),
+                            level:level_item_id (
+                                id,
+                                name
+                            )
+                        )
                     ),
                     cv_candidate_skills (
                         cv_skills ( id, name, category )
