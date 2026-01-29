@@ -175,6 +175,7 @@ export default function PotentialCandidatesPage() {
       const { data: jobsData, error: jobsError } = await supabase
         .from("cv_jobs")
         .select("*")
+        .eq("status", "published")
         .order("title")
 
       if (jobsError) throw jobsError
@@ -186,19 +187,6 @@ export default function PotentialCandidatesPage() {
           *,
           cv_candidate_jobs (
             cv_jobs ( id, title, level )
-          ),
-          cv_jobs (
-            id,
-            title,
-            level,
-            department,
-            description,
-            requirements,
-            benefits,
-            mandatory_requirements,
-            job_type,
-            work_location,
-            location
           ),
           cv_candidate_skills (
             cv_skills (
@@ -215,24 +203,34 @@ export default function PotentialCandidatesPage() {
 
       console.log('📊 Total candidates from DB:', candidatesData?.length || 0);
 
+      // const parsedCandidates = (candidatesData || []).map((c: any) => {
+      //   const analysisResult = c.cv_parsed_data?.analysis_result || null;
+
+      //   // Find the score for the applied job position, not the best match (Logic V1)
+      //   let appliedJobScore = 0;
+      //   if (analysisResult?.all_matches && c.job_id) {
+      //     const appliedJobMatch = analysisResult.all_matches.find(
+      //       (match: any) => match.job_id === c.job_id
+      //     );
+      //     appliedJobScore = appliedJobMatch?.match_score || 0;
+      //   }
+
+      //   return {
+      //     ...c,
+      //     analysis_result: analysisResult,
+      //     overall_score: appliedJobScore,
+      //   };
+      // })
+
       const parsedCandidates = (candidatesData || []).map((c: any) => {
         const analysisResult = c.cv_parsed_data?.analysis_result || null;
-
-        // Find the score for the applied job position, not the best match (Logic V1)
-        let appliedJobScore = 0;
-        if (analysisResult?.all_matches && c.job_id) {
-          const appliedJobMatch = analysisResult.all_matches.find(
-            (match: any) => match.job_id === c.job_id
-          );
-          appliedJobScore = appliedJobMatch?.match_score || 0;
-        }
 
         return {
           ...c,
           analysis_result: analysisResult,
-          overall_score: appliedJobScore,
+          overall_score: analysisResult?.overall_score ?? 0,
         };
-      })
+      });
 
       setCandidates(parsedCandidates)
 
@@ -292,8 +290,7 @@ export default function PotentialCandidatesPage() {
             analysis_result: analysisResult,
           }
 
-          // ✅ FROM V2: Tự động chuyển status sang "Sàng lọc"
-          const newStatus = candidate.status === 'Mới' ? 'Sàng lọc' : candidate.status;
+          const newStatus = candidate.status === 'new' ? 'screening' : candidate.status;
 
           const { error } = await supabase
             .from("cv_candidates")
@@ -331,77 +328,6 @@ export default function PotentialCandidatesPage() {
     }
   }
 
-  // const handleAnalyzeOne = async (candidate: any) => {
-  //   try {
-  //     if (!candidate.cv_parsed_data) {
-  //       toast({
-  //         title: "Lỗi",
-  //         description: "CV chưa được parse",
-  //         duration: 3000,
-  //       })
-  //       return
-  //     }
-
-  //     setAnalyzing(true)
-
-  //     const cvText = candidate.cv_parsed_data?.fullText || ""
-  //     const cvData = {
-  //       full_name: candidate.full_name,
-  //       email: candidate.email,
-  //       phone_number: candidate.phone_number,
-  //       address: candidate.address,
-  //       university: candidate.university,
-  //       education: candidate.education,
-  //       experience: candidate.experience,
-  //     }
-
-  //     const analysisResult = await analyzeWithGPT4o(
-  //       cvText,
-  //       cvData,
-  //       jobs,
-  //       candidate.job_id
-  //     )
-
-  //     const updatedParsedData = {
-  //       ...candidate.cv_parsed_data,
-  //       analysis_result: analysisResult,
-  //     }
-
-  //     // ✅ FROM V2: Tự động chuyển status sang "Sàng lọc"
-  //     const newStatus = candidate.status === 'Mới' ? 'Sàng lọc' : candidate.status;
-
-  //     const { error } = await supabase
-  //       .from("cv_candidates")
-  //       .update({
-  //         cv_parsed_data: updatedParsedData,
-  //         status: newStatus
-  //       })
-  //       .eq("id", candidate.id)
-
-  //     if (error) throw error
-
-  //     toast({
-  //       title: "Thành công",
-  //       description: newStatus === 'Sàng lọc'
-  //         ? "Phân tích CV hoàn tất. Trạng thái đã cập nhật sang 'Sàng lọc'."
-  //         : "Phân tích CV hoàn tất.",
-  //       duration: 3000,
-  //     })
-
-  //     await fetchData()
-
-  //   } catch (error) {
-  //     console.error("Error analyzing candidate:", error)
-  //     toast({
-  //       title: "Lỗi",
-  //       description: error instanceof Error ? error.message : "Có lỗi xảy ra khi phân tích",
-  //       duration: 3000,
-  //     })
-  //   } finally {
-  //     setAnalyzing(false)
-  //   }
-  // }
-
   const handleAnalyzeOne = async (candidate: any) => {
     try {
       if (!candidate.cv_parsed_data) {
@@ -418,25 +344,32 @@ export default function PotentialCandidatesPage() {
       const cvText = candidate.cv_parsed_data?.fullText || ""
 
       const cvData = {
-        full_name: candidate.full_name,
-        email: candidate.email,
-        phone_number: candidate.phone_number,
-        address: candidate.address,
-        university: candidate.university,
-        education: candidate.education,
-        experience: candidate.experience,
-      }
+        full_name: candidate.full_name ?? "",
+        email: candidate.email ?? "",
+        phone_number: candidate.phone_number ?? "",
+        address: candidate.address ?? "",
+        university: candidate.university ?? "",
+        education: candidate.education ?? "",
+        experience: candidate.experience ?? "",
+      };
 
       const appliedJobIds =
         candidate.cv_candidate_jobs?.map(
           (j: any) => j.cv_jobs?.id
         ).filter(Boolean) ?? []
 
+      console.log("📦 match payload", {
+        cvText,
+        cvData,
+        jobs,
+        appliedJobIds,
+      });
+
       const analysisResult = await analyzeWithGPT4o(
         cvText,
         cvData,
         jobs,
-        appliedJobIds   
+        appliedJobIds
       )
 
       const updatedParsedData = {
@@ -445,7 +378,7 @@ export default function PotentialCandidatesPage() {
       }
 
       const newStatus =
-        candidate.status === "Mới" ? "Sàng lọc" : candidate.status
+        candidate.status === "new" ? "screening" : candidate.status
 
       const { error } = await supabase
         .from("cv_candidates")
@@ -460,8 +393,8 @@ export default function PotentialCandidatesPage() {
       toast({
         title: "Thành công",
         description:
-          newStatus === "Sàng lọc"
-            ? "Phân tích CV hoàn tất. Trạng thái đã cập nhật sang 'Sàng lọc'."
+          newStatus === "screening"
+            ? "Phân tích CV hoàn tất. Trạng thái đã cập nhật sang 'screening'."
             : "Phân tích CV hoàn tất.",
         duration: 3000,
       })
@@ -525,7 +458,7 @@ export default function PotentialCandidatesPage() {
         cvText,
         cvData,
         jobs,
-        appliedJobIds   
+        appliedJobIds
       )
 
       const updatedParsedData = {
@@ -533,7 +466,7 @@ export default function PotentialCandidatesPage() {
         analysis_result: analysisResult,
       }
 
-      const newStatus = candidate.status === 'Mới' ? 'Sàng lọc' : candidate.status;
+      const newStatus = candidate.status === 'new' ? 'screening' : candidate.status;
 
       const { error } = await supabase
         .from("cv_candidates")
@@ -547,7 +480,7 @@ export default function PotentialCandidatesPage() {
 
       toast({
         title: "Phân tích lại thành công",
-        description: `${candidate.full_name} - Điểm mới: ${analysisResult.overall_score}`,
+        description: `${candidate.full_name} - Điểm new: ${analysisResult.overall_score}`,
         duration: 3000,
       })
 
@@ -576,18 +509,59 @@ export default function PotentialCandidatesPage() {
   };
 
   // ✅ FROM V1: Filtered candidates với match filter (Advanced)
+  // const filteredCandidates = React.useMemo(() => {
+  //   return candidates.filter((c) => {
+  //     // Job filter
+  //     if (selectedJob !== "all" && c.job_id !== selectedJob) return false
+
+  //     // Match filter
+  //     if (matchFilter === "perfect") {
+  //       return c.analysis_result?.best_match?.job_id === c.cv_jobs?.id
+  //     }
+  //     if (matchFilter === "mismatch") {
+  //       return c.analysis_result && c.analysis_result.best_match?.job_id !== c.cv_jobs?.id
+  //     }
+  //     if (matchFilter === "not-analyzed") {
+  //       return !c.analysis_result
+  //     }
+
+  //     return true
+  //   })
+  // }, [candidates, selectedJob, matchFilter])
+
   const filteredCandidates = React.useMemo(() => {
     return candidates.filter((c) => {
-      // Job filter
-      if (selectedJob !== "all" && c.job_id !== selectedJob) return false
+      // Job filter (lọc theo job đang chọn)
+      if (selectedJob !== "all") {
+        const appliedJobIds =
+          c.cv_candidate_jobs?.map(
+            (cj: any) => cj.cv_jobs?.id
+          ) || []
+
+        if (!appliedJobIds.includes(selectedJob)) return false
+      }
 
       // Match filter
       if (matchFilter === "perfect") {
-        return c.analysis_result?.best_match?.job_id === c.cv_jobs?.id
+        return (
+          c.analysis_result &&
+          c.cv_candidate_jobs?.some(
+            (cj: any) =>
+              cj.cv_jobs?.id === c.analysis_result.best_match?.job_id
+          )
+        )
       }
+
       if (matchFilter === "mismatch") {
-        return c.analysis_result && c.analysis_result.best_match?.job_id !== c.cv_jobs?.id
+        return (
+          c.analysis_result &&
+          c.cv_candidate_jobs?.every(
+            (cj: any) =>
+              cj.cv_jobs?.id !== c.analysis_result.best_match?.job_id
+          )
+        )
       }
+
       if (matchFilter === "not-analyzed") {
         return !c.analysis_result
       }
@@ -616,6 +590,44 @@ export default function PotentialCandidatesPage() {
     return { total, analyzed, excellent, avgScore, perfectMatch, perfectMatchRate }
   }, [filteredCandidates])
 
+  const getBestMatchStatus = (candidate: any) => {
+    const bestMatch = candidate.analysis_result?.best_match
+    if (!bestMatch) return null
+
+    const appliedJobs = candidate.cv_candidate_jobs ?? []
+
+    const normalize = (s?: string) =>
+      s?.toLowerCase().trim() ?? ""
+
+    const bestJobId = String(candidate.analysis_result.best_match.job_id)
+    const bestJobTitle = normalize(candidate.analysis_result.best_match.job_title)
+
+    const hasAppliedBestMatch =
+      candidate.cv_candidate_jobs?.some(
+        (j: any) => String(j.cv_jobs?.id) === bestJobId
+      )
+      ||
+      candidate.cv_candidate_jobs?.some(
+        (j: any) =>
+          normalize(j.cv_jobs?.title).includes(bestJobTitle)
+      )
+
+    const appliedJobMatches =
+      candidate.analysis_result?.all_matches?.filter((m: any) =>
+        appliedJobs.some(
+          (j: any) => String(j.cv_jobs?.id) === String(m.job_id)
+        )
+      ) ?? []
+
+    return {
+      bestMatch,
+      hasAppliedBestMatch,
+      appliedJobs,
+      appliedJobMatches,
+    }
+  }
+
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -642,7 +654,7 @@ export default function PotentialCandidatesPage() {
         <div className="flex gap-3">
           <Button variant="outline" onClick={fetchData} disabled={analyzing}>
             <RefreshCw className={`h-4 w-4 mr-2 ${analyzing ? 'animate-spin' : ''}`} />
-            Làm mới
+            Làm new
           </Button>
           <Button onClick={handleAnalyzeAll} disabled={analyzing}>
             <Sparkles className="h-4 w-4 mr-2" />
@@ -768,7 +780,7 @@ export default function PotentialCandidatesPage() {
         {filteredCandidates.map((candidate) => (
           <Card
             key={candidate.id}
-            className={`hover:shadow-lg transition-all ${candidate.analysis_result ? getScoreBg(candidate.overall_score) : "bg-gray-50"
+            className={`hover:shadow-lg transition-all ${candidate.analysis_result ? getScoreBg(candidate.analysis_result.overall_score) : "bg-gray-50"
               }`}
           >
             <CardContent className="p-6">
@@ -786,70 +798,18 @@ export default function PotentialCandidatesPage() {
                       </Badge>
                     )}
                     {/* ✅ FROM V2: Status Badge */}
-                    {candidate.status === 'Sàng lọc' && (
+                    {candidate.status === 'screening' && (
                       <Badge className="bg-yellow-100 text-yellow-700 border-yellow-200">Sàng lọc</Badge>
                     )}
                   </div>
                 </div>
                 {candidate.analysis_result && (
-                  <div className={`text-2xl font-bold ${getScoreColor(candidate.overall_score)}`}>
-                    {candidate.overall_score}
+                  <div className={`text-2xl font-bold ${getScoreColor(candidate.analysis_result.overall_score)}`}>
+                    {/* {candidate.overall_score} */}
+                    {candidate.analysis_result.overall_score}
                   </div>
                 )}
               </div>
-
-              {/* Best Match Display (Logic V1) */}
-              {/* {candidate.analysis_result?.best_match && (
-                <div className={`rounded-lg p-3 mb-4 border-2 ${candidate.cv_jobs?.id === candidate.analysis_result.best_match.job_id
-                    ? 'bg-gradient-to-br from-emerald-50 to-emerald-100/50 border-emerald-300'
-                    : 'bg-gradient-to-br from-amber-50 to-amber-100/50 border-amber-300'
-                  }`}>
-                  <div className="flex items-start justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      {candidate.cv_jobs?.id === candidate.analysis_result.best_match.job_id ? (
-                        <CheckCircle className="h-4 w-4 text-emerald-600 flex-shrink-0" />
-                      ) : (
-                        <AlertCircle className="h-4 w-4 text-amber-600 flex-shrink-0" />
-                      )}
-                      <p className="text-xs font-semibold text-gray-700">
-                        {candidate.cv_jobs?.id === candidate.analysis_result.best_match.job_id
-                          ? 'Vị trí phù hợp nhất'
-                          : 'Gợi ý vị trí phù hợp hơn'}
-                      </p>
-                    </div>
-                    <Badge className={`text-xs font-bold ${candidate.cv_jobs?.id === candidate.analysis_result.best_match.job_id
-                        ? 'bg-emerald-100 text-emerald-700 border-emerald-300'
-                        : 'bg-amber-100 text-amber-700 border-amber-300'
-                      }`}>
-                      {candidate.analysis_result.best_match.match_score}%
-                    </Badge>
-                  </div>
-
-                  <p className="text-sm font-semibold text-gray-900 mb-2">
-                    {candidate.analysis_result.best_match.job_title}
-                  </p>
-
-                  {candidate.cv_jobs?.id === candidate.analysis_result.best_match.job_id ? (
-                    <div className="bg-white/60 rounded px-2 py-1.5">
-                      <p className="text-xs text-emerald-700 font-medium">
-                        ✅ Ứng viên đã apply đúng vị trí
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <div className="bg-white/60 rounded px-2 py-1">
-                        <p className="text-xs text-gray-600">
-                          Đã apply: <span className="font-medium text-gray-800">{candidate.cv_jobs?.title}</span>
-                        </p>
-                      </div>
-                      <p className="text-xs text-amber-700 font-medium flex items-center gap-1">
-                        <TrendingUp className="h-3 w-3" />
-                        Nên xem xét chuyển vị trí
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )} */}
 
               {candidate.analysis_result?.best_match && (() => {
                 const appliedJobs =
@@ -859,9 +819,25 @@ export default function PotentialCandidatesPage() {
                     return `${job.title}${job.level ? ` (${job.level})` : ""}`
                   }).filter(Boolean) ?? []
 
-                const hasAppliedBestMatch = candidate.cv_candidate_jobs?.some(
-                  (j: { cv_jobs: { id: any } }) => j.cv_jobs?.id === candidate.analysis_result.best_match.job_id
-                )
+                console.log('🔍 Candidate applied jobs:', appliedJobs);
+
+                const normalize = (s?: string) =>
+                  s?.toLowerCase().trim() ?? ""
+
+                const bestJobId = String(candidate.analysis_result.best_match.job_id)
+                const bestJobTitle = normalize(candidate.analysis_result.best_match.job_title)
+
+                const hasAppliedBestMatch =
+                  candidate.cv_candidate_jobs?.some(
+                    (j: any) => String(j.cv_jobs?.id) === bestJobId
+                  )
+                  ||
+                  candidate.cv_candidate_jobs?.some(
+                    (j: any) =>
+                      normalize(j.cv_jobs?.title).includes(bestJobTitle)
+                  )
+
+                console.log('✅ Has applied best match:', hasAppliedBestMatch);
 
                 return (
                   <div
@@ -1034,15 +1010,15 @@ export default function PotentialCandidatesPage() {
                       {selectedCandidate?.cv_jobs?.title}
                     </p>
                   </div>
-                  <span className={`text-2xl font-bold ${getScoreColor(selectedCandidate.overall_score || 0)}`}>
-                    {selectedCandidate.overall_score || 0}/100
+                  <span className={`text-2xl font-bold ${getScoreColor(selectedCandidate.analysis_result.overall_score || 0)}`}>
+                    {selectedCandidate.analysis_result.overall_score || 0}/100
                   </span>
                 </div>
-                <Progress value={selectedCandidate.overall_score || 0} className="h-3" />
+                <Progress value={selectedCandidate.analysis_result.overall_score || 0} className="h-3" />
               </div>
 
               {/* Best Match Section */}
-              {selectedCandidate.analysis_result?.best_match && (
+              {/* {selectedCandidate.analysis_result?.best_match && (
                 <div className={`rounded-xl p-5 border-2 ${selectedCandidate.cv_jobs?.id === selectedCandidate.analysis_result.best_match.job_id
                   ? 'bg-gradient-to-br from-emerald-50 to-emerald-100/50 border-emerald-300'
                   : 'bg-gradient-to-br from-amber-50 to-amber-100/50 border-amber-300'
@@ -1093,8 +1069,8 @@ export default function PotentialCandidatesPage() {
                           <div className="flex items-center justify-between">
                             <p className="font-medium text-gray-900">{selectedCandidate.cv_jobs?.title}</p>
                             {(() => {
-                              const appliedJobMatch = selectedCandidate.analysis_result.all_matches?.find(
-                                (m: any) => m.job_id === selectedCandidate.cv_jobs?.id
+                              const appliedJobMatch = selectedCandidate.analysis_result.all_matches.find(
+                                (match: JobMatchResult) => match.job_id === selectedCandidate.cv_jobs?.id
                               );
                               return appliedJobMatch ? (
                                 <Badge variant="outline" className="text-xs">
@@ -1124,7 +1100,122 @@ export default function PotentialCandidatesPage() {
                     </div>
                   </div>
                 </div>
-              )}
+              )} */}
+
+              {selectedCandidate.analysis_result?.best_match && (() => {
+                const status = getBestMatchStatus(selectedCandidate)
+                if (!status) return null
+
+                const {
+                  bestMatch,
+                  hasAppliedBestMatch,
+                  appliedJobs,
+                  appliedJobMatches,
+                } = status
+
+                return (
+                  <div
+                    className={`rounded-xl p-5 border-2 ${hasAppliedBestMatch
+                      ? "bg-gradient-to-br from-emerald-50 to-emerald-100/50 border-emerald-300"
+                      : "bg-gradient-to-br from-amber-50 to-amber-100/50 border-amber-300"
+                      }`}
+                  >
+                    {/* ===== HEADER ===== */}
+                    <div className="flex items-center gap-2 mb-4">
+                      {hasAppliedBestMatch ? (
+                        <CheckCircle className="h-6 w-6 text-emerald-600" />
+                      ) : (
+                        <AlertCircle className="h-6 w-6 text-amber-600" />
+                      )}
+
+                      <h4
+                        className={`font-semibold text-lg ${hasAppliedBestMatch ? "text-emerald-900" : "text-amber-900"
+                          }`}
+                      >
+                        {hasAppliedBestMatch
+                          ? "Vị trí Apply là phù hợp nhất"
+                          : "Gợi ý vị trí phù hợp hơn"}
+                      </h4>
+                    </div>
+
+                    {/* ===== BEST MATCH CARD ===== */}
+                    <div className="flex items-center justify-between p-4 bg-white/70 rounded-lg mb-4">
+                      <div>
+                        <p className="text-sm text-gray-600 mb-1">Vị trí phù hợp nhất</p>
+                        <p className="font-semibold text-lg text-gray-900">
+                          {bestMatch.job_title}
+                        </p>
+                      </div>
+
+                      <Badge
+                        className={`text-base font-bold px-3 py-1 ${hasAppliedBestMatch
+                          ? "bg-emerald-100 text-emerald-700 border-emerald-300"
+                          : "bg-amber-100 text-amber-700 border-amber-300"
+                          }`}
+                      >
+                        {bestMatch.match_score}%
+                      </Badge>
+                    </div>
+
+                    {/* ===== APPLIED JOBS ===== */}
+                    <div className="bg-white/70 rounded-lg p-4 mb-4">
+                      <p className="text-sm text-gray-600 mb-2">Vị trí đã apply</p>
+
+                      <div className="flex flex-wrap gap-2">
+                        {appliedJobs.map((j: any) => {
+                          const match = appliedJobMatches.find(
+                            (m: any) => String(m.job_id) === String(j.cv_jobs.id)
+                          )
+
+                          return (
+                            <Badge key={j.cv_jobs.id} variant="outline" className="text-sm">
+                              {j.cv_jobs.title}
+                              {j.cv_jobs.level ? ` (${j.cv_jobs.level})` : ""}
+                              {match && (
+                                <span className="ml-1 text-gray-500">
+                                  · {match.match_score}%
+                                </span>
+                              )}
+                            </Badge>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {/* ===== RESULT MESSAGE ===== */}
+                    {hasAppliedBestMatch ? (
+                      <div className="bg-emerald-100/50 rounded-lg p-4 border border-emerald-200">
+                        <p className="text-sm text-emerald-800 font-medium flex items-center gap-2">
+                          <CheckCircle className="h-5 w-5" />
+                          Ứng viên đã apply đúng vị trí có độ phù hợp cao nhất trong hệ thống
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="bg-amber-100/50 rounded-lg p-4 border border-amber-200">
+                        <p className="text-sm text-amber-800 font-medium flex items-center gap-2 mb-2">
+                          <Sparkles className="h-5 w-5" />
+                          Khuyến nghị
+                        </p>
+                        <p className="text-sm text-amber-700">
+                          Nên xem xét chuyển ứng viên sang vị trí{" "}
+                          <span className="font-semibold">{bestMatch.job_title}</span> để tận
+                          dụng tốt hơn năng lực và kinh nghiệm.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* ===== RECOMMENDATION TEXT ===== */}
+                    {bestMatch.recommendation && (
+                      <div className="bg-white/70 rounded-lg p-4 mt-4">
+                        <p className="text-sm text-gray-700 leading-relaxed">
+                          {bestMatch.recommendation}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+
 
               {/* Tabs */}
               {selectedCandidate.analysis_result?.all_matches && (

@@ -338,16 +338,29 @@ export function CandidatesPage() {
     );
   }, [jobs, tempFilterPosition]);
 
+  // useEffect(() => {
+  //   if (formData.job_ids.length > 0) {
+  //     const firstJobId = formData.job_ids[0];
+  //     const job = jobs.find(j => j.id === firstJobId);
+
+  //     setSelectedJob(job || null);
+
+  //     if (job?.mandatory_requirements) {
+  //       setCurrentTab('requirements');
+  //     }
+  //   } else {
+  //     setSelectedJob(null);
+  //     setMandatoryRequirementsMet(false);
+  //     setMandatoryRequirementsNotes('');
+  //   }
+  // }, [formData.job_ids, jobs]);
+
   useEffect(() => {
     if (formData.job_ids.length > 0) {
       const firstJobId = formData.job_ids[0];
       const job = jobs.find(j => j.id === firstJobId);
 
       setSelectedJob(job || null);
-
-      if (job?.mandatory_requirements) {
-        setCurrentTab('requirements');
-      }
     } else {
       setSelectedJob(null);
       setMandatoryRequirementsMet(false);
