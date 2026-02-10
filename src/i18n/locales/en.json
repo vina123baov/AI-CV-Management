@@ -6,7 +6,9 @@
     "interviews": "Interviews",
     "reviews": "Interview Reviews",
     "email": "Email Management",
-    "settings": "Settings"
+    "settings": "Settings",
+    "my_cv": "My CV",
+    "my_interviews": "My Interviews"
   },
   "dashboard": {
     "title": "Dashboard",

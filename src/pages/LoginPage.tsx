@@ -18,20 +18,27 @@ export const LoginPage: React.FC = () => {
   const location = useLocation();
 
   // ⚠️ FIX: Only redirect if already logged in AND not in the middle of auth loading
-  useEffect(() => {
-    // Don't redirect during auth initialization
-    if (authLoading) {
-      console.log("⏳ Auth is initializing, waiting...");
-      return;
-    }
+  // useEffect(() => {
+  //   // Don't redirect during auth initialization
+  //   if (authLoading) {
+  //     console.log("⏳ Auth is initializing, waiting...");
+  //     return;
+  //   }
 
-    // Only redirect if we have a valid user
+  //   // Only redirect if we have a valid user
+  //   if (user) {
+  //     console.log("✅ User already logged in, redirecting to dashboard");
+  //     const from = (location.state as any)?.from?.pathname || "/dashboard";
+  //     navigate(from, { replace: true });
+  //   }
+  // }, [user, authLoading, navigate, location]);
+
+  useEffect(() => {
+    if (authLoading) return;
     if (user) {
-      console.log("✅ User already logged in, redirecting to dashboard");
-      const from = (location.state as any)?.from?.pathname || "/dashboard";
-      navigate(from, { replace: true });
+      navigate("/", { replace: true });
     }
-  }, [user, authLoading, navigate, location]);
+  }, [user, authLoading, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,10 +81,11 @@ export const LoginPage: React.FC = () => {
       await new Promise(resolve => setTimeout(resolve, 100));
 
       // Redirect to the page they tried to access, or dashboard
-      const from = (location.state as any)?.from?.pathname || "/dashboard";
-      console.log("🔀 Redirecting to:", from);
-      navigate(from, { replace: true });
+      // const from = (location.state as any)?.from?.pathname || "/dashboard";
+      // console.log("🔀 Redirecting to:", from);
+      // navigate(from, { replace: true });
 
+      navigate("/", { replace: true });
     } catch (ex: any) {
       console.error("❌ Login exception:", ex);
       setError(ex?.message ?? "Có lỗi xảy ra. Vui lòng thử lại.");
@@ -183,7 +191,7 @@ export const LoginPage: React.FC = () => {
                 <span className="px-2 bg-white text-gray-500">Chưa có tài khoản?</span>
               </div>
             </div>
-            
+
             <div className="mt-4 text-center p-4 bg-blue-50 rounded-lg border border-blue-100">
               <div className="flex items-center justify-center gap-2 mb-2">
                 <Shield className="h-4 w-4 text-blue-600" />

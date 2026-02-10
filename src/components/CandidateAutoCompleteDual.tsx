@@ -7,16 +7,32 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { supabase } from "@/lib/supabaseClient"
 
+// interface Candidate {
+//   id: string;
+//   full_name: string;
+//   email: string;
+//   job_id?: string;
+//   cv_jobs?: {
+//     id: string;
+//     title: string;
+//     level: string;
+//   } | null;
+// }
+
+interface CandidateJob {
+  job_id: string;
+  cv_jobs: {
+    id: string;
+    title: string;
+    level?: string;
+  };
+}
+
 interface Candidate {
   id: string;
   full_name: string;
   email: string;
-  job_id?: string;
-  cv_jobs?: {
-    id: string;
-    title: string;
-    level: string;
-  } | null;
+  cv_candidate_jobs: CandidateJob[];
 }
 
 interface CandidateAutoCompleteDualProps {
@@ -84,10 +100,13 @@ export function CandidateAutoCompleteDual({
           full_name,
           email,
           job_id,
-          cv_jobs (
-            id,
-            title,
-            level
+          cv_candidate_jobs (
+            job_id,
+            cv_jobs (
+              id,
+              title,
+              level
+            )
           )
         `)
         .ilike('full_name', `%${searchValue.trim()}%`)
@@ -100,8 +119,18 @@ export function CandidateAutoCompleteDual({
       }
 
       console.log('Name search results:', data)
-      const candidates = (data as unknown as Candidate[]) || []
-      setNameSuggestions(candidates)
+      // const candidates = (data as unknown as Candidate[]) || []
+      // setNameSuggestions(candidates)
+
+      const candidates: Candidate[] = (data ?? []).map((c: any) => ({
+        id: c.id,
+        full_name: c.full_name,
+        email: c.email,
+        cv_candidate_jobs: c.cv_candidate_jobs ?? [],
+      }));
+
+      setNameSuggestions(candidates);
+
       setIsNameDropdownOpen(candidates.length > 0)
     } catch (error) {
       console.error('Error searching candidates by name:', error)
@@ -133,10 +162,13 @@ export function CandidateAutoCompleteDual({
           full_name,
           email,
           job_id,
-          cv_jobs (
-            id,
-            title,
-            level
+          cv_candidate_jobs (
+            job_id,
+            cv_jobs (
+              id,
+              title,
+              level
+            )
           )
         `)
         .ilike('email', `%${searchValue.trim()}%`)
@@ -271,12 +303,10 @@ export function CandidateAutoCompleteDual({
               <Mail className="w-3 h-3 flex-shrink-0" />
               <span className="truncate">{candidate.email}</span>
             </div>
-            {candidate.cv_jobs && (
-              <div className="mt-1">
-                <Badge variant="secondary" className="text-xs">
-                  {candidate.cv_jobs.title}
-                </Badge>
-              </div>
+            {candidate.cv_candidate_jobs.length > 0 && (
+              <Badge variant="secondary" className="text-xs">
+                {candidate.cv_candidate_jobs[0].cv_jobs.title} 
+              </Badge>
             )}
           </div>
           {selectedCandidate?.id === candidate.id && (

@@ -6,7 +6,9 @@
     "interviews": "Lịch phỏng vấn",
     "reviews": "Đánh giá phỏng vấn",
     "email": "Quản lý email",
-    "settings": "Cài đặt"
+    "settings": "Cài đặt",
+    "my_cv": "CV của tôi",
+    "my_interviews": "Lịch phỏng vấn của tôi"
   },
   "dashboard": {
     "title": "Bảng điều khiển",

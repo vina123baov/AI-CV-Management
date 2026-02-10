@@ -16,6 +16,7 @@ import { MainLayout } from "@/components/layout/MainLayout";
 import * as DashboardPageModule from "@/pages/DashboardPage";
 import * as JobsPageModule from "@/pages/JobsPage";
 import * as CandidatesPageModule from "@/pages/CandidatesPage";
+import * as MyCVPageModule from "@/pages/MyCVPage";
 import * as InterviewsPageModule from "@/pages/InterviewsPage";
 import * as CVFilterPageModule from "@/pages/CV-filter-page";
 import * as LoginPageModule from "@/pages/LoginPage";
@@ -27,6 +28,9 @@ import * as AIToolsPageModule from "@/pages/AI/AIToolsPage";
 import * as RegisterPageModule from "@/pages/RegisterPage";
 import * as UsersPageModule from "@/pages/User";
 import * as PermissionsPageModule from "@/pages/PermissionsPage";
+import * as MyInterviewsPageModule from "@/pages/MyInterviewsPage";
+import * as CategorySettingsPageModule from "@/pages/CategorySettingsPage";
+import { RoleBasedRedirect } from "./components/RoleBasedRedirect";
 
 // Helper to pick component from module: prefer default, fallback to named export with common names
 function resolveModuleComponent<M extends Record<string, any>>(mod: M, names: string[]) {
@@ -46,6 +50,7 @@ function resolveModuleComponent<M extends Record<string, any>>(mod: M, names: st
 const DashboardPage = resolveModuleComponent(DashboardPageModule, ["DashboardPage"]) ?? (() => <div>Missing Dashboard</div>);
 const JobsPage = resolveModuleComponent(JobsPageModule, ["JobsPage"]) ?? (() => <div>Missing Jobs</div>);
 const CandidatesPage = resolveModuleComponent(CandidatesPageModule, ["CandidatesPage"]) ?? (() => <div>Missing Candidates</div>);
+const MyCVPage = resolveModuleComponent(MyCVPageModule, ["MyCVPage", "MyCV"]) ?? (() => <div>Missing My CV</div>);
 const InterviewsPage = resolveModuleComponent(InterviewsPageModule, ["InterviewsPage"]) ?? (() => <div>Missing Interviews</div>);
 const CVFilterPage = resolveModuleComponent(CVFilterPageModule, ["CVFilterPage", "CVFilter"]) ?? (() => <div>Missing CV Filter</div>);
 const LoginPage = resolveModuleComponent(LoginPageModule, ["LoginPage"]) ?? (() => <div>Missing Login</div>);
@@ -55,8 +60,10 @@ const SettingsPage = resolveModuleComponent(SettingsPageModule, ["SettingsPage"]
 const ProfileSettingsPage = resolveModuleComponent(ProfileSettingsPageModule, ["ProfileSettingsPage"]) ?? (() => <div>Missing Profile Settings</div>);
 const AIToolsPage = resolveModuleComponent(AIToolsPageModule, ["AIToolsPage"]) ?? (() => <div>Missing AI Tools</div>);
 const RegisterPage = resolveModuleComponent(RegisterPageModule, ["RegisterPage"]) ?? (() => <div>Missing Register</div>);
-const UsersPage = resolveModuleComponent(UsersPageModule, ["UsersPage","User"]) ?? (() => <div>Missing Users</div>);
+const UsersPage = resolveModuleComponent(UsersPageModule, ["UsersPage", "User"]) ?? (() => <div>Missing Users</div>);
 const PermissionsPage = resolveModuleComponent(PermissionsPageModule, ["PermissionsPage"]) ?? (() => <div>Missing Permissions</div>);
+const MyInterviewsPage = resolveModuleComponent(MyInterviewsPageModule, ["MyInterviewsPage", "MyInterviews"]) ?? (() => <div>Missing My Interviews</div>);
+const CategorySettingsPage = resolveModuleComponent(CategorySettingsPageModule, ["CategorySettingsPage"]) ?? (() => <div>Missing Category Settings</div>);
 
 // Loading Screen Component
 const LoadingScreen = () => (
@@ -72,15 +79,15 @@ const router = createBrowserRouter([
   // ========================================
   // PUBLIC ROUTES (No authentication required)
   // ========================================
-  { 
-    path: "/login", 
-    element: <LoginPage /> 
+  {
+    path: "/login",
+    element: <LoginPage />
   },
-  { 
-    path: "/register", 
-    element: <RegisterPage /> 
+  {
+    path: "/register",
+    element: <RegisterPage />
   },
-  
+
   // ========================================
   // PROTECTED ROUTES WITH MAINLAYOUT
   // All routes below require authentication
@@ -94,178 +101,222 @@ const router = createBrowserRouter([
     ),
     children: [
       // Redirect root to dashboard
-      { 
-        index: true, 
-        element: <Navigate to="/dashboard" replace /> 
+      // { 
+      //   index: true, 
+      //   element: <Navigate to="/dashboard" replace /> 
+      // },
+
+      {
+        index: true,
+        element: (
+          <ProtectedRoute>
+            <RoleBasedRedirect />
+          </ProtectedRoute>
+        )
       },
-      
+
       // ========================================
       // DASHBOARD MODULE
       // Permission: dashboard.view
       // ========================================
-      { 
-        path: "dashboard", 
+      {
+        path: "dashboard",
         element: (
           <ProtectedRoute requiredPermission={{ module: "dashboard", action: "view" }}>
             <DashboardPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // PERSONAL SETTINGS
       // No permission required - All authenticated users can access
       // ========================================
-      { 
-        path: "cai-dat/thong-tin-ca-nhan", 
+      {
+        path: "cai-dat/thong-tin-ca-nhan",
         element: (
           <ProtectedRoute>
             <ProfileSettingsPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // SYSTEM SETTINGS
       // Permission: settings.view
       // ========================================
-      { 
-        path: "cai-dat", 
+      {
+        path: "cai-dat",
         element: (
           <ProtectedRoute requiredPermission={{ module: "settings", action: "view" }}>
             <SettingsPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // CATEGORY SETTINGS
       // Permission: settings.update
       // ========================================
-      //{ 
-        //path: "cai-dat/danh-muc", 
-        //element: (
-        //  <ProtectedRoute requiredPermission={{ module: "settings", action: "update" }}>
-        //    <CategorySettingsPage />
-        //  </ProtectedRoute>
+      // { 
+      // path: "cai-dat/danh-muc", 
+      // element: (
+      //  <ProtectedRoute requiredPermission={{ module: "settings", action: "update" }}>
+      //    <CategorySettingsPage />
+      //  </ProtectedRoute>
       //  )
-      //},
-      
+      // },
+
       // ========================================
       // JOBS MODULE
       // Permission: jobs.view
       // ========================================
-      { 
-        path: "mo-ta-cong-viec", 
+      {
+        path: "mo-ta-cong-viec",
         element: (
           <ProtectedRoute requiredPermission={{ module: "jobs", action: "view" }}>
             <JobsPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // CANDIDATES MODULE
       // Permission: candidates.view
       // ========================================
-      { 
-        path: "ung-vien", 
+      {
+        path: "ung-vien",
         element: (
           <ProtectedRoute requiredPermission={{ module: "candidates", action: "view" }}>
             <CandidatesPage />
           </ProtectedRoute>
         )
       },
-      
+
+      // ========================================
+      // MY CV PAGE
+      // No permission required - All authenticated users can access
+      // ========================================
+      {
+        path: "cv-cua-toi",
+        element: (
+          <ProtectedRoute requiredPermission={{ module: "my_cv", action: "view" }}>
+            <MyCVPage />
+          </ProtectedRoute>
+        )
+      },
+
+      {
+        path: "lich-phong-van-cua-toi",
+        element: (
+          <ProtectedRoute requiredPermission={{ module: "my_interviews", action: "view" }}>
+            <MyInterviewsPage />
+          </ProtectedRoute>
+        )
+      },
+
       // ========================================
       // INTERVIEWS MODULE
       // Permission: interviews.view
       // ========================================
-      { 
-        path: "phong-van", 
+      {
+        path: "phong-van",
         element: (
           <ProtectedRoute requiredPermission={{ module: "interviews", action: "view" }}>
             <InterviewsPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // CV FILTER MODULE
       // Permission: cv_filter.view
       // ========================================
-      { 
-        path: "loc-cv", 
+      {
+        path: "loc-cv",
         element: (
           <ProtectedRoute requiredPermission={{ module: "cv_filter", action: "view" }}>
             <CVFilterPage />
           </ProtectedRoute>
         )
       },
-      
+
+      // ========================================
+      // CATEGORY MODULE
+      // Permission: cv_category.view
+      // ========================================
+      {
+        path: "cai-dat-danh-muc",
+        element: (
+          <ProtectedRoute requiredPermission={{ module: "category_settings", action: "view" }}>
+            <CategorySettingsPage />
+          </ProtectedRoute>
+        )
+      },
+
       // ========================================
       // REVIEWS MODULE
       // Permission: reviews.view
       // ========================================
-      { 
-        path: "danh-gia", 
+      {
+        path: "danh-gia",
         element: (
           <ProtectedRoute requiredPermission={{ module: "reviews", action: "view" }}>
             <ReviewsPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // OFFERS MODULE
       // Permission: offers.view
       // ========================================
-      
+
       // ========================================
       // USERS MODULE
       // Permission: users.view
       // ========================================
-      { 
-        path: "nguoi-dung", 
+      {
+        path: "nguoi-dung",
         element: (
           <ProtectedRoute requiredPermission={{ module: "users", action: "view" }}>
             <UsersPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // EMAIL MANAGEMENT MODULE
       // Permission: email.view
       // ========================================
-      { 
-        path: "quan-ly-email", 
+      {
+        path: "quan-ly-email",
         element: (
           <ProtectedRoute requiredPermission={{ module: "email", action: "view" }}>
             <EmailManagementPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // PERMISSIONS MODULE
       // Permission: permissions.view (Admin only)
       // ========================================
-      { 
-        path: "phan-quyen", 
+      {
+        path: "phan-quyen",
         element: (
           <ProtectedRoute requiredPermission={{ module: "permissions", action: "view" }}>
             <PermissionsPage />
           </ProtectedRoute>
         )
       },
-      
+
       // ========================================
       // AI TOOLS MODULE
       // Permission: ai_tools.view (Admin only)
       // ========================================
-      { 
-        path: "ai", 
+      {
+        path: "ai",
         element: (
           <ProtectedRoute requiredPermission={{ module: "ai_tools", action: "view" }}>
             <AIToolsPage />
@@ -274,13 +325,13 @@ const router = createBrowserRouter([
       },
     ],
   },
-  
+
   // ========================================
   // CATCH-ALL: REDIRECT UNKNOWN ROUTES
   // ========================================
-  { 
-    path: "*", 
-    element: <Navigate to="/login" replace /> 
+  {
+    path: "*",
+    element: <Navigate to="/login" replace />
   },
 ]);
 

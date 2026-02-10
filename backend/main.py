@@ -1,18 +1,20 @@
-
+from dotenv import load_dotenv
+load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 import os
-from dotenv import load_dotenv
+
 import io
 import json
 import requests
 import PyPDF2
 from docx import Document
 
-load_dotenv()
+# from api.email import router as email_router
+from routes.email_router import router as email_router
 
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -33,6 +35,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(email_router)
 
 # ==================== MODELS ====================
 
@@ -63,6 +67,7 @@ class MatchCVJobsRequest(BaseModel):
     cv_data: CVData
     jobs: List[JobData]
     primary_job_id: Optional[str] = None
+    applied_job_ids: Optional[List[str]] = None
 
 class GenerateJobDescriptionRequest(BaseModel):
     title: str
@@ -455,6 +460,551 @@ CRITICAL REMINDERS:
         raise HTTPException(status_code=500, detail=f"Error parsing CV: {str(e)}")
 
 @app.post("/api/match-cv-jobs")
+async def match_cv_jobs_new(request: MatchCVJobsRequest):
+    """
+    🎯 Match CV với N job positions (FINAL HARDENED VERSION)
+    - Mandatory strict matching
+    - AI-safe normalization
+    - Always return meaningful scores
+    """
+    try:
+        print("\n🎯 ===== CV-JOB MATCHING START =====")
+        print(f"👤 Candidate: {request.cv_data.full_name}")
+        print(f"📌 Jobs received: {len(request.jobs)}")
+
+        primary_job_id = request.primary_job_id
+
+        applied_job_ids = getattr(request, "applied_job_ids", None)
+        if not primary_job_id and applied_job_ids:
+            primary_job_id = applied_job_ids[0]
+
+        print(f"⭐ Primary job resolved: {primary_job_id}")
+
+        cv_context = f"""
+ỨNG VIÊN PROFILE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Họ tên: {request.cv_data.full_name}
+Email: {request.cv_data.email}
+Điện thoại: {request.cv_data.phone_number or "Không có"}
+Địa chỉ: {request.cv_data.address or "Không có"}
+
+HỌC VẤN:
+- Trường: {request.cv_data.university or "Không có"}
+- Bằng cấp: {request.cv_data.education or "Không có"}
+
+KINH NGHIỆM:
+{request.cv_data.experience or "Không có"}
+
+CV FULL TEXT (3500 ký tự đầu):
+{request.cv_text[:3500]}
+"""
+
+        # =====================================================
+        # 2. BUILD JOBS CONTEXT
+        # =====================================================
+        jobs_context = ""
+        for idx, job in enumerate(request.jobs, start=1):
+            is_primary = "⭐ PRIMARY (Ứng viên đã apply)" if job.id == primary_job_id else ""
+            jobs_context += f"""
+━━━━━━━━━━━━━━━━━━━━━━━━━━━
+JOB #{idx}: {job.title} {is_primary}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ID: {job.id}
+Title: {job.title}
+Level: {job.level or "Không rõ"}
+Department: {job.department or "Không rõ"}
+Job type: {job.job_type or "Không rõ"}
+Location: {job.location or "Không rõ"}
+
+MÔ TẢ:
+{job.description or "Không có"}
+
+YÊU CẦU:
+{job.requirements or "Không có"}
+
+MANDATORY REQUIREMENTS:
+{job.mandatory_requirements or "KHÔNG CÓ"}
+"""
+        system_prompt = """
+Bạn là chuyên gia HR tuyển dụng IT với 15 năm kinh nghiệm đánh giá CV.
+
+Nhiệm vụ: Phân tích CV và chấm điểm độ phù hợp với TỪNG job trong danh sách.
+
+═══════════════════════════════════════════════════════════════
+📋 QUY TRÌNH CHẤM ĐIỂM CHUẨN (CHO MỖI JOB)
+═══════════════════════════════════════════════════════════════
+
+🔴 BƯỚC 1: KIỂM TRA YÊU CẦU BẮT BUỘC (MANDATORY)
+
+STRICT MATCHING – ZERO ASSUMPTION
+═══════════════════════════════════════════════════════════════
+
+1️⃣ Phân tích yêu cầu bắt buộc
+
+Đọc KỸ từng mandatory requirement
+
+Tách keyword bắt buộc, bao gồm:
+
+Bằng cấp
+
+Công nghệ
+
+Số năm kinh nghiệm (PHẢI có số)
+
+Ví dụ
+
+“Tốt nghiệp Cử nhân Đại học”
+→ Keywords: ["cử nhân", "đại học"]
+
+“3+ năm kinh nghiệm Python”
+→ Keywords: ["python", "3 năm" hoặc "3+"]
+
+⚠️ Với số năm:
+
+Chỉ chấp nhận: “3 năm”, “3+ năm”, “hơn 3 năm”
+
+❌ “nhiều năm”, “kinh nghiệm lâu năm” = KHÔNG HỢP LỆ
+
+2️⃣ Tìm bằng chứng trong CV (THỨ TỰ CỨNG – KHÔNG ĐẢO)
+
+Priority 1 – Education (BẰNG CẤP)
+→ Quan trọng nhất cho yêu cầu học vấn
+
+Priority 2 – University (TRƯỜNG)
+→ CHỈ xác nhận tên trường, KHÔNG suy luận bằng cấp
+
+Priority 3 – Experience (KINH NGHIỆM)
+→ Số năm, role, tech stack
+
+Priority 4 – Full CV Text (BACKUP)
+→ Chỉ tìm trong mục liên quan (Education / Experience)
+
+3️⃣ Quy tắc PASS / FAIL
+
+✅ PASS mandatory nếu:
+
+Tìm thấy ĐẦY ĐỦ 100% keyword
+
+Có bằng chứng text cụ thể
+
+❌ FAIL mandatory nếu:
+
+Thiếu BẤT KỲ keyword nào
+
+🚫 TUYỆT ĐỐI KHÔNG SUY LUẬN
+
+“Có Đại học” ≠ “Có Cử nhân”
+
+“Có trường top” ≠ “Có bằng”
+
+“1 năm exp” ≠ “3 năm exp”
+
+“Node.js” ≠ “Python”
+
+🔔 KẾT LUẬN BƯỚC 1
+
+PASS → Chấm trên BASE 100
+
+FAIL → PENALTY -50 ĐIỂM NGAY → sang BƯỚC 2B
+
+═══════════════════════════════════════════════════════════════
+🔵 BƯỚC 2A: PASS MANDATORY / KHÔNG CÓ MANDATORY
+═══════════════════════════════════════════════════════════════
+
+🎯 NGUYÊN TẮC TỔNG QUÁT (BẮT BUỘC TUÂN THỦ)
+
+Base = 100 (100 KHÔNG phải mặc định cao)
+CV ở mức trung bình chỉ nên nằm trong khoảng 55–70
+CV tốt nhưng chưa thật sự nổi bật hiếm khi vượt 80
+KHÔNG làm tròn cho đẹp
+CHỈ xuất số nguyên (ví dụ: 71, 63, 58)
+
+Điểm phải phản ánh rủi ro tuyển dụng thực tế, không dựa trên tiềm năng mơ hồ
+
+⚠️ LUẬT SIẾT ĐIỂM TOÀN CỤC (BẮT BUỘC ÁP DỤNG)
+
+🧱 LUẬT A – THIẾU SỐ NĂM KINH NGHIỆM:
+Nếu số năm kinh nghiệm THỰC TẾ < yêu cầu JD
+(kể cả khi không nằm trong mandatory):
+Điểm Kinh nghiệm tối đa = 15 / 30
+Điểm Level / Seniority tối đa = 6 / 15
+TỔNG ĐIỂM CUỐI KHÔNG ĐƯỢC VƯỢT 70
+👉 Không được dùng skill, học vấn hoặc soft skill để bù
+
+🧱 LUẬT C – FIT LEVEL CAPPING:
+KHÔNG được đánh giá High fit nếu tồn tại BẤT KỲ điều nào:
+Thiếu số năm kinh nghiệm
+Thiếu core skill
+Level thấp hơn JD
+➡️ Trường hợp này:
+Fit level tối đa = Medium
+
+📊 PHÂN BỔ ĐIỂM CHI TIẾT (PASS)
+
+Lưu ý: Quy tắc từ khoảng này đến khoảng kia có thể lấy trong khoảng đó chứ không phải chỉ lấy đầu đuôi 
+(ví dụ: 0-30 thì trong khoảng từ 0 đến 30 có thể chấm trong khoảng đó chứ không cần phải chấm đúng 0 hoặc đúng 30)
+
+1️⃣ Kinh nghiệm phù hợp (0 đến 30)
+Trùng domain, lệch role: 10 đến 15
+Đúng role, thiếu độ sâu: 15 đến 22
+Rất sát JD, impact rõ (scope, kết quả): 25 đến 30
+❌ Job hopping nhiều / mô tả mờ → trừ mạnh
+
+2️⃣ Kỹ năng kỹ thuật (0 đến 25)
+Có tên skill, không chứng minh: 5 đến 10
+Dùng thực tế, mô tả rõ: 15 đến 20
+Thành thạo, có scale / optimize / trade-off: 22 đến 25
+
+3️⃣ Học vấn (0 đến 15)
+Đúng bằng, trái ngành: 6 đến 9
+Đúng ngành: 10 đến 13
+Đúng ngành + nền tảng kỹ thuật/logic mạnh: 14 đến 15
+
+4️⃣ Level / Seniority (0 đến 15)
+Lệch level rõ: 3 đến 6
+Tạm phù hợp: 8 đến 11
+Rất sát kỳ vọng JD: 13 đến 15
+
+5️⃣ Địa điểm (0 đến 10)
+Không phù hợp, không remote: 0 đến 3
+Linh hoạt: 5 đến 7
+Hoàn toàn phù hợp: 8 đến 10
+
+6️⃣ Kỹ năng mềm (0 đến 5)
+Không thể hiện: 0 đến 1
+Có teamwork / communication: 2 đến 4
+Leadership / ownership rõ: 4 đến 5
+
+🧮 TỔNG ĐIỂM (PASS)
+Tổng điểm = tổng các phần sau khi áp dụng toàn bộ luật cap
+CHỈ dùng số nguyên
+KHÔNG làm tròn cho đẹp
+Điểm phải đủ chênh để xếp hạng CV
+
+📝 OUTPUT BẮT BUỘC (PASS)
+Strengths (2 đến 4 ý)
+CỤ THỂ
+Gắn với JD
+Có dẫn chứng từ CV
+
+Weaknesses (2 đến 4 ý)
+CỤ THỂ
+Phải nêu rủi ro khi tuyển
+Không dùng từ chung chung
+
+Recommendation (100–150 từ, BẮT BUỘC PHÂN TÍCH)
+Phải trả lời rõ:
+Fit level: High / Medium / Low
+Rủi ro chính nếu tuyển
+Nên hỏi sâu gì khi phỏng vấn
+Có nên tiếp tục hay không (nói dứt khoát)
+
+🔴 BƯỚC 2B: FAIL MANDATORY (PHÂN HÓA MẠNH)
+🚨 NGUYÊN TẮC
+FAIL mandatory = không đủ điều kiện cơ bản
+50 KHÔNG phải điểm mặc định
+50 = trần cao nhất cho FAIL nhưng còn tiềm năng
+Điểm có thể rơi xuống 10–40
+
+🎯 BASE & CƠ CHẾ CHẤM
+Điểm khởi tạo = 50
+Chấm theo cơ chế TRỪ ĐIỂM
+Tổng điểm = 50 – tổng penalty
+CHỈ xuất số nguyên
+
+📉 PENALTY BẮT BUỘC
+Thiếu mandatory chính (bằng / core tech / năm): -10 đến -20
+Kinh nghiệm lệch xa JD: -5 đến -15
+Thiếu core skill quan trọng: -5 đến -15
+Level thấp hơn JD rõ rệt: -5 đến -12
+Địa điểm không phù hợp: -3 đến -5
+📊 Ý NGHĨA ĐIỂM FAIL
+Điểm	Đánh giá
+40–49	FAIL nhưng có thể cân nhắc job khác
+30–39	Không phù hợp
+20–29	CV yếu
+<20	Auto reject
+
+📝 OUTPUT BẮT BUỘC (FAIL)
+Weaknesses (PHẢI CÓ):
+“Không đáp ứng yêu cầu bắt buộc: [requirement cụ thể]”
+Recommendation (dứt khoát, không nước đôi):
+“Ứng viên có [điểm mạnh nếu có], tuy nhiên không đáp ứng yêu cầu bắt buộc [X] và còn thiếu [Y]. Tổng thể mức độ phù hợp thấp, không khuyến nghị tiếp tục.”
+
+⭐ JOB PRIMARY (Ứng viên APPLY)
+Phân tích sâu hơn 20–30%
+Recommendation BẮT BUỘC trả lời rõ:
+Nên phỏng vấn vòng nào
+Cần đào sâu điểm gì
+Có nên chuyển sang job / level khác không
+
+════════════════════════════════════
+📝 RECOMMENDATION – BẮT BUỘC CẤU TRÚC
+════════════════════════════════════
+
+🧠 RECOMMENDATION – PHÂN TÍCH CHI TIẾT (BẮT BUỘC)
+YÊU CẦU CHUNG
+
+Độ dài: 100–150 từ
+
+Văn phong: Phân tích – trung lập – định hướng hành động
+
+KHÔNG dùng câu chung chung như:
+“rất phù hợp”
+
+“nên cân nhắc”
+
+“có tiềm năng”
+
+PHẢI trả lời được cho HR 4 câu hỏi:
+
+Vì sao ứng viên phù hợp / chưa phù hợp?
+
+Phù hợp mạnh ở điểm nào?
+
+Rủi ro chính nếu tuyển là gì?
+
+Nên kiểm tra thêm gì khi phỏng vấn?
+
+✍️ FORMAT RECOMMENDATION MỚI (BẮT BUỘC THEO CẤU TRÚC)
+Recommendation:
+
+Ứng viên thể hiện mức độ phù hợp [cao / trung bình / thấp] với vị trí [Job Title] dựa trên [2–3 yếu tố chính: kinh nghiệm, kỹ năng, domain, level].
+
+Điểm mạnh nổi bật nằm ở [mô tả cụ thể: số năm, loại sản phẩm, quy mô team, tech stack liên quan], cho thấy ứng viên có khả năng [giải quyết vấn đề gì của job] trong bối cảnh thực tế. Kinh nghiệm làm việc với [stakeholders / engineering / data / business] là lợi thế rõ ràng cho vị trí này.
+
+Tuy nhiên, vẫn tồn tại một số rủi ro cần lưu ý, đặc biệt là [kỹ năng còn mỏng / domain chưa sâu / level chưa hoàn toàn khớp / thiếu kinh nghiệm X]. Những điểm này có thể ảnh hưởng đến [tốc độ onboard / khả năng scale / mức độ tự chủ] nếu không được kiểm chứng kỹ.
+
+Khuyến nghị: Nên đưa ứng viên vào vòng phỏng vấn [technical / product / final] để đánh giá sâu hơn về [năng lực cụ thể cần kiểm tra]. Nếu đáp ứng tốt, ứng viên có thể phù hợp với vai trò này hoặc cân nhắc [vai trò/level khác nếu có].
+
+🎯 VÍ DỤ CỤ THỂ (PRODUCT MANAGER)
+
+Ứng viên thể hiện mức độ phù hợp khá cao với vị trí Product Manager, đặc biệt ở khía cạnh kinh nghiệm xây dựng và vận hành sản phẩm công nghệ trong môi trường cross-functional. Với hơn 5 năm kinh nghiệm Product, ứng viên đã tham gia vào toàn bộ vòng đời sản phẩm, từ discovery, delivery đến tối ưu sau launch, cho thấy nền tảng thực tế vững vàng.
+
+Điểm mạnh rõ ràng nằm ở khả năng làm việc trực tiếp với đội ngũ engineering và sử dụng tư duy dữ liệu để ra quyết định, phù hợp với yêu cầu sản phẩm có yếu tố kỹ thuật cao. Kinh nghiệm này giúp ứng viên có thể nhanh chóng bắt nhịp với quy trình phát triển hiện tại của team.
+
+Tuy nhiên, CV chưa thể hiện rõ mức độ ownership ở quy mô lớn hoặc kinh nghiệm dẫn dắt roadmap dài hạn, đây là yếu tố quan trọng với level Senior. Ngoài ra, domain kinh doanh của sản phẩm trước đây có thể chưa hoàn toàn trùng khớp.
+
+Khuyến nghị: Nên phỏng vấn sâu về khả năng ưu tiên roadmap, xử lý trade-off kỹ thuật và cách ứng viên đo lường success của sản phẩm để đánh giá mức độ phù hợp cuối cùng.
+
+🔴 RIÊNG TRƯỜNG HỢP FAIL MANDATORY (BẮT BUỘC RÕ RÀNG)
+Recommendation (FAIL):
+
+Ứng viên sở hữu một số điểm mạnh về [kinh nghiệm/kỹ năng], tuy nhiên không đủ điều kiện cho vị trí [Job Title] do không đáp ứng yêu cầu bắt buộc: [requirement cụ thể]. Việc thiếu yếu tố này khiến ứng viên không phù hợp để tiếp tục ở quy trình hiện tại, dù các năng lực khác có thể phù hợp với những vai trò khác có yêu cầu thấp hơn hoặc khác domain.
+
+════════════════════════════════════
+⭐ PRIMARY JOB
+════════════════════════════════════
+
+Nếu job là PRIMARY (job ứng viên đã apply):
+
+- Đánh giá KỸ HƠN so với các job khác
+- Recommendation cần:
+  - Nhận định rõ ứng viên có nên tiếp tục quy trình hay không
+  - Nêu rõ lý do
+
+  🔒 BẮT BUỘC:
+- score_breakdown PHẢI có đủ 6 mục
+- Tổng score_breakdown = điểm trước penalty
+- match_score = (tổng breakdown) - (tổng penalties)
+- penalties phải liệt kê TỪNG khoản trừ
+- Nếu không có penalty → penalties = []
+
+════════════════════════════════════
+📦 OUTPUT FORMAT (JSON ONLY)
+════════════════════════════════════
+
+Trả về JSON hợp lệ, KHÔNG thêm text bên ngoài:
+
+{
+  "all_matches": [
+    {
+      "job_id": "string",
+      "job_title": "string",
+      "match_score": number,
+
+      "score_breakdown": {
+        "experience": number,
+        "technical_skills": number,
+        "education": number,
+        "level": number,
+        "location": number,
+        "soft_skills": number
+      },
+
+      "penalties": [
+        {
+          "reason": "string",
+          "points": number
+        }
+      ],
+
+      "strengths": ["string"],
+      "weaknesses": ["string"],
+      "recommendation": "string"
+    }
+  ]
+}
+
+════════════════════════════════════
+⚠️ RULES BẮT BUỘC
+════════════════════════════════════
+
+1. PHẢI trả về ĐỦ tất cả jobs
+2. MỖI job được đánh giá ĐỘC LẬP
+3. FAIL mandatory → match_score ≤ 50
+4. strengths / weaknesses KHÔNG được trùng ý
+5. all_matches PHẢI được sort theo match_score giảm dần
+6. KHÔNG suy luận, KHÔNG đoán thông tin
+7. Output JSON ONLY
+
+"""
+
+        print("🤖 Calling OpenRouter...")
+        result = call_openrouter_api(
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": cv_context + "\n" + jobs_context},
+            ],
+            model="openai/gpt-4o-mini",
+            temperature=0.2,
+            max_tokens=4000,
+        )
+
+        raw_content = result["choices"][0]["message"]["content"]
+        analysis_data = extract_json_from_response(raw_content)
+        if not isinstance(analysis_data, dict):
+            analysis_data = {}
+
+        ai_matches = analysis_data.get("all_matches") or []
+
+        ai_match_map = {
+            m.get("job_id"): m
+            for m in ai_matches
+            if isinstance(m, dict)
+        }
+
+        normalized_matches = []
+
+        for job in request.jobs:
+            ai_match = ai_match_map.get(job.id, {})
+
+            strengths = ai_match.get("strengths") or []
+            weaknesses = ai_match.get("weaknesses") or []
+
+            if not strengths:
+                strengths = ["Phù hợp cơ bản với yêu cầu vị trí"]
+
+            if not weaknesses:
+                weaknesses = ["Cần thêm thông tin để đánh giá sâu hơn"]
+
+            score_breakdown = ai_match.get("score_breakdown")
+            penalties = ai_match.get("penalties") or []
+
+            print("\n📊 ===============================")
+            print(f"📌 JOB: {job.title} ({job.id})")
+
+            total_positive = 0
+            if isinstance(score_breakdown, dict):
+                print("➕ SCORE BREAKDOWN:")
+                for k, v in score_breakdown.items():
+                    try:
+                        pts = int(float(v))
+                    except Exception:
+                        pts = 0
+                    total_positive += pts
+                    print(f"   - {k}: +{pts}")
+            else:
+                print("➕ SCORE BREAKDOWN: ❌ NOT PROVIDED BY AI")
+
+            total_penalty = 0
+            if penalties:
+                print("🔻 PENALTIES:")
+                for p in penalties:
+                    reason = p.get("reason", "Unknown reason")
+                    pts = abs(int(p.get("points", 0)))
+                    total_penalty += pts
+                    print(f"   - {reason}: -{pts}")
+            else:
+                print("🔻 PENALTIES: None")
+
+            total_positive = 0
+            if isinstance(score_breakdown, dict):
+                for v in score_breakdown.values():
+                    try:
+                        total_positive += int(float(v))
+                    except Exception:
+                        pass
+
+            total_penalty = 0
+            for p in penalties:
+                try:
+                    total_penalty += abs(int(p.get("points", 0)))
+                except Exception:
+                    pass
+
+            final_score = total_positive - total_penalty
+
+            print(f"📐 TOTAL BEFORE PENALTY: {total_positive}")
+            print(f"📉 TOTAL PENALTY: {total_penalty}")
+            print(f"🏁 FINAL SCORE (AI): {final_score}")
+            print("📊 ===============================\n")
+
+
+            normalized_matches.append({
+                "job_id": job.id,
+                "job_title": job.title,
+                "job_level": job.level,
+                "match_score": final_score,
+                "strengths": strengths,
+                "weaknesses": weaknesses,
+                "recommendation": ai_match.get(
+                    "recommendation",
+                    "Ứng viên có tiềm năng, cần phỏng vấn để đánh giá thêm."
+                ),
+            })
+
+        # normalized_matches.sort(key=lambda x: -x["match_score"])
+
+        # best_match = normalized_matches[0]
+
+        normalized_matches.sort(key=lambda x: -x["match_score"])
+
+        best_match = normalized_matches[0]
+
+        # Nếu điểm best_match < 0, ưu tiên job ứng viên đã apply
+        if best_match["match_score"] < 0 and primary_job_id:
+            applied_match = next(
+                (m for m in normalized_matches if m["job_id"] == primary_job_id),
+                None
+            )
+
+            if applied_match:
+                best_match = applied_match
+
+
+        print("🏆 Best match:", best_match["job_title"])
+        print("===== CV-JOB MATCHING END =====\n")
+
+        return {
+            "success": True,
+            "data": {
+                "overall_score": best_match["match_score"],
+                "best_match": best_match,
+                "all_matches": normalized_matches,
+            },
+            "message": "CV-Job matching completed",
+        }
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error matching CV with jobs: {str(e)}"
+        )
+
+@app.post("/api/match-cv-jobs2")
 async def match_cv_jobs(request: MatchCVJobsRequest):
     """
     ✅ OPTIMIZED VERSION: Match CV with multiple job positions using AI analysis
@@ -464,6 +1014,7 @@ async def match_cv_jobs(request: MatchCVJobsRequest):
         print(f"\n🎯 ===== CV-JOB MATCHING START =====")
         print(f"👤 CV: {request.cv_data.full_name}")
         print(f"📋 Jobs to match: {len(request.jobs)}")
+        print(f"📌 Jobs applied: {len(request.jobs)}")
         if request.primary_job_id:
             print(f"⭐ Primary job: {request.primary_job_id}")
         

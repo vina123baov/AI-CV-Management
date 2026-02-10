@@ -279,6 +279,12 @@ export function Sidebar() {
       label: t('nav.email'),
       icon: Mail
     }] : []),
+
+    ...(canView('category_settings') ? [{
+      to: "/cai-dat-danh-muc",
+      label: "Cài đặt danh mục",
+      icon: Filter
+    }] : []),
     
     ...(canView('users') ? [{
       to: "/nguoi-dung",
@@ -305,6 +311,19 @@ export function Sidebar() {
       label: t('nav.settings'),
       icon: Settings
     }] : []),
+
+    ...(canView('my_cv') ? [{
+      to: "/cv-cua-toi",
+      label: t('nav.my_cv'),
+      icon: FileText
+    }] : []),
+
+    ...(canView('my_interviews') ? [{
+      to: "/lich-phong-van-cua-toi",
+      label: t('nav.my_interviews'),
+      icon: Calendar
+    }] : []),
+
   ];
 
   useEffect(() => {
