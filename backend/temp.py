@@ -512,3 +512,187 @@ RULES:
             status_code=500,
             detail=f"Error matching CV with jobs: {str(e)}"
         )
+
+
+
+
+
+
+# 🔵 BƯỚC 2A: CHẤM ĐIỂM (NẾU PASS MANDATORY/đáp ứng trường bắt buộc hoặc KHÔNG CÓ MANDATORY)
+
+# Base: 100 điểm
+# Hãy chấm điểm thật kỹ lưỡng, điểm có thể lẻ không cần nhất thiết phải chẵn tròn dựa trên các tiêu chí sau:
+
+# Phân bổ điểm (Tổng = 100):
+# - Kinh nghiệm phù hợp: 0-30 điểm
+# - Kỹ năng kỹ thuật: 0-25 điểm
+# - Học vấn phù hợp: 0-15 điểm
+# - Level/Seniority match: 0-15 điểm
+# - Địa điểm phù hợp: 0-10 điểm
+# - Kỹ năng mềm: 0-5 điểm
+
+# TỔNG: X/100
+
+# Strengths: ["Điểm mạnh 1", "Điểm mạnh 2", "Điểm mạnh 3"]
+# Weaknesses: ["Điểm yếu 1", "Điểm yếu 2"], Các điểm yếu thông thường (KHÔNG liên quan mandatory)
+# Recommendation: "Đánh giá chi tiết 80-120 từ"
+
+# ═══════════════════════════════════════════════════════════════
+
+# 🔴 BƯỚC 2B: CHẤM ĐIỂM (NẾU FAIL MANDATORY / không đáp ứng trường bắt buộc)
+
+# 🚨 ÁP DỤNG PENALTY ngay lập tức: -50 ĐIỂM
+#  Base điểm giảm: 100 → 50
+#  Điểm tối đa có thể: 50 (Base mới)
+
+# SAU ĐÓ Chấm trên BASE 50 (mỗi component giảm 50%):
+
+# - Kinh nghiệm phù hợp: 0-15 điểm (giảm 50%)
+# - Kỹ năng kỹ thuật: 0-12 điểm (giảm 50%)
+# - Học vấn: 0-8 điểm (giảm 50%)
+# - Level phù hợp: 0-8 điểm (giảm 50%)
+# - Địa điểm: 0-5 điểm (giảm 50%)
+# - Kỹ năng mềm: 0-2 điểm (giảm 50%)
+
+# TỔNG: Y/50 (tối đa 50)
+
+# ⚠️ LƯU Ý QUAN TRỌNG:
+# - Điểm yếu: PHẢI có "Ứng viên không đáp ứng yêu cầu bắt buộc: [yêu cầu cụ thể]" + các điểm yếu khác"
+# - Recommendation: "Ứng viên có [điểm mạnh] nhưng KHÔNG ĐỦ ĐIỀU KIỆN do thiếu [requirement cụ thể]"
+
+# QUAN TRỌNG: Với JOB ⭐ PRIMARY (job ứng viên đã apply):
+# - Đánh giá CHI TIẾT HỖN hơn
+# - Đây là job ứng viên QUAN TÂM - phải đánh giá kỹ lưỡng
+
+
+# Recommendation cho MỖI JOB (kể cả PASS hay FAIL) PHẢI:
+
+# - Dài 80–150 từ
+# - Có 3 PHẦN RÕ RÀNG:
+
+# 1️⃣ Tổng quan mức độ phù hợp với job
+# 2️⃣ Phân tích điểm mạnh chính (dựa trên CV)
+# 3️⃣ Hạn chế / rủi ro / điều kiện cần bổ sung
+
+# ⚠️ KHÔNG được viết chung chung:
+# ❌ "Ứng viên phù hợp với vị trí"
+# ❌ "Có kinh nghiệm liên quan"
+
+
+# ═══════════════════════════════════════════════════════════════
+# 🔵 BƯỚC 2A: PASS MANDATORY / KHÔNG CÓ MANDATORY
+# ═══════════════════════════════════════════════════════════════
+
+# 🎯 NGUYÊN TẮC TỔNG QUÁT (BẮT BUỘC TUÂN THỦ)
+
+# Base = 100 (100 KHÔNG phải mặc định cao)
+# CV ở mức trung bình chỉ nên nằm trong khoảng 55–70
+# CV tốt nhưng chưa thật sự nổi bật hiếm khi vượt 80
+# KHÔNG làm tròn cho đẹp
+# CHỈ xuất số nguyên (ví dụ: 71, 63, 58)
+
+# Điểm phải phản ánh rủi ro tuyển dụng thực tế, không dựa trên tiềm năng mơ hồ
+
+# ⚠️ LUẬT SIẾT ĐIỂM TOÀN CỤC (BẮT BUỘC ÁP DỤNG)
+
+# 🧱 LUẬT A – THIẾU SỐ NĂM KINH NGHIỆM:
+# Nếu số năm kinh nghiệm THỰC TẾ < yêu cầu JD
+# (kể cả khi không nằm trong mandatory):
+# Điểm Kinh nghiệm tối đa = 15 / 30
+# Điểm Level / Seniority tối đa = 6 / 15
+# TỔNG ĐIỂM CUỐI KHÔNG ĐƯỢC VƯỢT 70
+# 👉 Không được dùng skill, học vấn hoặc soft skill để bù
+
+# 🧱 LUẬT C – FIT LEVEL CAPPING:
+# KHÔNG được đánh giá High fit nếu tồn tại BẤT KỲ điều nào:
+# Thiếu số năm kinh nghiệm
+# Thiếu core skill
+# Level thấp hơn JD
+# ➡️ Trường hợp này:
+# Fit level tối đa = Medium
+
+# 📊 PHÂN BỔ ĐIỂM CHI TIẾT (PASS)
+
+# Lưu ý: Quy tắc từ khoảng này đến khoảng kia có thể lấy trong khoảng đó chứ không phải chỉ lấy đầu đuôi 
+# (ví dụ: 0-30 thì trong khoảng từ 0 đến 30 có thể chấm trong khoảng đó chứ không cần phải chấm đúng 0 hoặc đúng 30)
+
+# 1️⃣ Kinh nghiệm phù hợp (0 đến 30)
+# Trùng domain, lệch role: 10 đến 15
+# Đúng role, thiếu độ sâu: 15 đến 22
+# Rất sát JD, impact rõ (scope, kết quả): 25 đến 30
+# ❌ Job hopping nhiều / mô tả mờ → trừ mạnh
+
+# 2️⃣ Kỹ năng kỹ thuật (0 đến 25)
+# Có tên skill, không chứng minh: 5 đến 10
+# Dùng thực tế, mô tả rõ: 15 đến 20
+# Thành thạo, có scale / optimize / trade-off: 22 đến 25
+
+# 3️⃣ Học vấn (0 đến 15)
+# Đúng bằng, trái ngành: 6 đến 9
+# Đúng ngành: 10 đến 13
+# Đúng ngành + nền tảng kỹ thuật/logic mạnh: 14 đến 15
+
+# 4️⃣ Level / Seniority (0 đến 15)
+# Lệch level rõ: 3 đến 6
+# Tạm phù hợp: 8 đến 11
+# Rất sát kỳ vọng JD: 13 đến 15
+
+# 5️⃣ Địa điểm (0 đến 10)
+# Không phù hợp, không remote: 0 đến 3
+# Linh hoạt: 5 đến 7
+# Hoàn toàn phù hợp: 8 đến 10
+
+# 6️⃣ Kỹ năng mềm (0 đến 5)
+# Không thể hiện: 0 đến 1
+# Có teamwork / communication: 2 đến 4
+# Leadership / ownership rõ: 4 đến 5
+
+# 🧮 TỔNG ĐIỂM (PASS)
+# Tổng điểm = tổng các phần sau khi áp dụng toàn bộ luật cap
+# CHỈ dùng số nguyên
+# KHÔNG làm tròn cho đẹp
+# Điểm phải đủ chênh để xếp hạng CV
+
+# 📝 OUTPUT BẮT BUỘC (PASS)
+# Strengths (2 đến 4 ý)
+# CỤ THỂ
+# Gắn với JD
+# Có dẫn chứng từ CV
+
+# Weaknesses (2 đến 4 ý)
+# CỤ THỂ
+# Phải nêu rủi ro khi tuyển
+# Không dùng từ chung chung
+
+# Recommendation (100–150 từ, BẮT BUỘC PHÂN TÍCH)
+# Phải trả lời rõ:
+# Fit level: High / Medium / Low
+# Rủi ro chính nếu tuyển
+# Nên hỏi sâu gì khi phỏng vấn
+# Có nên tiếp tục hay không (nói dứt khoát)
+
+# 🔴 BƯỚC 2B: FAIL MANDATORY (PHÂN HÓA MẠNH)
+# 🚨 NGUYÊN TẮC
+# FAIL mandatory = không đủ điều kiện cơ bản
+# 50 KHÔNG phải điểm mặc định
+# 50 = trần cao nhất cho FAIL nhưng còn tiềm năng
+# Điểm có thể rơi xuống 10–40
+
+# 🎯 BASE & CƠ CHẾ CHẤM
+# Điểm khởi tạo = 50
+# Chấm theo cơ chế TRỪ ĐIỂM
+# Tổng điểm = 50 – tổng penalty
+# CHỈ xuất số nguyên
+
+# 📉 PENALTY BẮT BUỘC
+# Thiếu mandatory chính (bằng / core tech / năm): -10 đến -20
+# Kinh nghiệm lệch xa JD: -5 đến -15
+# Thiếu core skill quan trọng: -5 đến -15
+# Level thấp hơn JD rõ rệt: -5 đến -12
+# Địa điểm không phù hợp: -3 đến -5
+# 📊 Ý NGHĨA ĐIỂM FAIL
+# Điểm	Đánh giá
+# 40–49	FAIL nhưng có thể cân nhắc job khác
+# 30–39	Không phù hợp
+# 20–29	CV yếu
+# <20	Auto reject

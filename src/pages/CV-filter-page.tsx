@@ -17,7 +17,8 @@ import {
   RotateCcw,
   TrendingUp,
   Filter,
-  Calendar, // ✅ FROM V2: Icon cho nút phỏng vấn
+  Calendar,
+  XCircle, // ✅ FROM V2: Icon cho nút phỏng vấn
 } from "lucide-react"
 import { supabase } from "@/lib/supabaseClient"
 import { Button } from "@/components/ui/button"
@@ -50,6 +51,7 @@ const Progress = ({ value, className = "" }: { value: number; className?: string
 interface JobMatchResult {
   job_id: string
   job_title: string
+  job_level: string
   match_score: number
   strengths: string[]
   weaknesses: string[]
@@ -829,33 +831,44 @@ export default function PotentialCandidatesPage() {
                       normalize(j.cv_jobs?.title).includes(bestJobTitle)
                   )
 
+                const score = Number(candidate.analysis_result?.best_match?.match_score ?? 0)
+                const isNegativeScore = score < 0
+
                 console.log('✅ Has applied best match:', hasAppliedBestMatch);
 
                 return (
                   <div
-                    className={`rounded-lg p-3 mb-4 border-2 ${hasAppliedBestMatch
-                      ? "bg-gradient-to-br from-emerald-50 to-emerald-100/50 border-emerald-300"
-                      : "bg-gradient-to-br from-amber-50 to-amber-100/50 border-amber-300"
+                    className={`rounded-lg p-3 mb-4 border-2 ${isNegativeScore
+                      ? "bg-gradient-to-br from-red-50 to-red-100/50 border-red-300"
+                      : hasAppliedBestMatch
+                        ? "bg-gradient-to-br from-emerald-50 to-emerald-100/50 border-emerald-300"
+                        : "bg-gradient-to-br from-amber-50 to-amber-100/50 border-amber-300"
                       }`}
                   >
                     <div className="flex items-start justify-between mb-2">
                       <div className="flex items-center gap-2">
-                        {hasAppliedBestMatch ? (
+                        {isNegativeScore ? (
+                          <XCircle className="h-4 w-4 text-red-600 flex-shrink-0" />
+                        ) : hasAppliedBestMatch ? (
                           <CheckCircle className="h-4 w-4 text-emerald-600 flex-shrink-0" />
                         ) : (
                           <AlertCircle className="h-4 w-4 text-amber-600 flex-shrink-0" />
                         )}
                         <p className="text-xs font-semibold text-gray-700">
-                          {hasAppliedBestMatch
-                            ? "Vị trí phù hợp nhất"
-                            : "Gợi ý vị trí phù hợp hơn"}
+                          {isNegativeScore
+                            ? "Không phù hợp – điểm âm"
+                            : hasAppliedBestMatch
+                              ? "Vị trí phù hợp nhất"
+                              : "Gợi ý vị trí phù hợp hơn"}
                         </p>
                       </div>
 
                       <Badge
-                        className={`text-xs font-bold ${hasAppliedBestMatch
-                          ? "bg-emerald-100 text-emerald-700 border-emerald-300"
-                          : "bg-amber-100 text-amber-700 border-amber-300"
+                        className={`text-xs font-bold ${isNegativeScore
+                            ? "bg-red-100 text-red-700 border-red-300"
+                            : hasAppliedBestMatch
+                              ? "bg-emerald-100 text-emerald-700 border-emerald-300"
+                              : "bg-amber-100 text-amber-700 border-amber-300"
                           }`}
                       >
                         {candidate.analysis_result.best_match.match_score}%
@@ -863,10 +876,17 @@ export default function PotentialCandidatesPage() {
                     </div>
 
                     <p className="text-sm font-semibold text-gray-900 mb-2">
-                      {candidate.analysis_result.best_match.job_title}
+                      {candidate.analysis_result.best_match.job_title} {' '}
+                      ({candidate.analysis_result.best_match.job_level})
                     </p>
 
-                    {hasAppliedBestMatch ? (
+                    {isNegativeScore ? (
+                      <div className="bg-white/60 rounded px-2 py-1.5">
+                        <p className="text-xs text-red-700 font-medium">
+                          ❌ Ứng viên không phù hợp với vị trí này
+                        </p>
+                      </div>
+                    ) : hasAppliedBestMatch ? (
                       <div className="bg-white/60 rounded px-2 py-1.5">
                         <p className="text-xs text-emerald-700 font-medium">
                           ✅ Ứng viên đã apply đúng vị trí
@@ -1196,7 +1216,7 @@ export default function PotentialCandidatesPage() {
                                 >
                                   <CardContent className="p-4">
                                     <div className="flex items-center justify-between mb-3">
-                                      <h5 className="font-semibold text-gray-900">{match.job_title}</h5>
+                                      <h5 className="font-semibold text-gray-900">{match.job_title} ({match.job_level})</h5>
                                       <Badge className={`${getScoreBg(match.match_score)}`}>
                                         <span className={`font-bold ${getScoreColor(match.match_score)}`}>
                                           {match.match_score}%

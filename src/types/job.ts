@@ -26,7 +26,7 @@ export type Job = {
   benefits?: string | null;
   mandatory_requirements?: string | null;
   status: "draft" | "published" | "closed";
-
+  position?: LookupItem | null;
   department?: LookupItem | null;
   level?: LookupItem | null;
   job_type?: LookupItem | null;

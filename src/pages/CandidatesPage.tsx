@@ -77,6 +77,7 @@ import Pagination from "@/components/ui/pagination"
 import { formatDateTimeVN } from "@/utils/date"
 import { getRoleInfo } from "@/utils/role"
 import { deepSanitize } from "@/utils/deepSanitize"
+import type { Job } from "@/types/job"
 
 const getStatusBadge = (status: string) => {
   if (status === "new") return <Badge variant="outline" className="text-blue-600 border-blue-600 bg-blue-50">Mới</Badge>
@@ -138,19 +139,19 @@ interface Candidate {
   }[];
 }
 
-interface Job {
-  id: string;
-  title: string;
-  level: string;
-  department: string;
-  description: string;
-  requirements: string;
-  benefits: string;
-  mandatory_requirements?: string;
-  job_type: string;
-  work_location: string;
-  location: string;
-}
+// interface Job {
+//   id: string;
+//   title: string;
+//   level: string;
+//   department: string;
+//   description: string;
+//   requirements: string;
+//   benefits: string;
+//   mandatory_requirements?: string;
+//   job_type: string;
+//   work_location: string;
+//   location: string;
+// }
 
 export function CandidatesPage() {
   const { candidates, setCandidates, loading, page, setPage, total, pageSize, fetchCandidates } = useCandidates(10);
@@ -305,7 +306,30 @@ export function CandidatesPage() {
     async function getJobs() {
       const { data, error } = await supabase
         .from('cv_jobs')
-        .select('id, title, level, department, description, requirements, benefits, mandatory_requirements, job_type, work_location, location')
+        // .select('id, title, level, department, description, requirements, benefits, mandatory_requirements, job_type, work_location, location')
+        .select(`
+          *,
+          position:position_item_id (
+            id,
+            name
+          ),
+          department:department_item_id (
+            id,
+            name
+          ),
+          job_type:job_type_item_id (
+            id,
+            name
+          ),
+          level:level_item_id (
+            id,
+            name
+          ),
+          work_location:work_location_item_id (
+            id,
+            name
+          )
+        `)
         .order('title')
         .eq('status', 'published');
 
@@ -321,7 +345,7 @@ export function CandidatesPage() {
 
   const jobTitles = useMemo(() => {
     return Array.from(
-      new Set(jobs.map(j => j.title))
+      new Set(jobs.map(j => j.position ? j.position.name : j.title))
     );
   }, [jobs]);
 
@@ -331,8 +355,8 @@ export function CandidatesPage() {
     return Array.from(
       new Set(
         jobs
-          .filter(j => j.title === tempFilterPosition)
-          .map(j => j.level)
+          .filter(j => j.position?.name === tempFilterPosition)
+          .map(j => j.level?.name)
           .filter(Boolean)
       )
     );
@@ -522,11 +546,11 @@ export function CandidatesPage() {
 
           // 🔒 FIX LEVEL
           if (parsed.level) {
-            const jobLevel = job.level?.toLowerCase() || job.title.toLowerCase();
+            const jobLevel = job?.level?.name.toLowerCase() || job?.position?.name.toLowerCase();
 
             return (
               titleMatch &&
-              jobLevel.includes(parsed.level.toLowerCase())
+              jobLevel?.includes(parsed.level.toLowerCase())
             );
           }
 
@@ -575,6 +599,163 @@ export function CandidatesPage() {
     setParsedData(null);
   };
 
+  // const handleSubmit = async () => {
+  //   if (!formData.full_name || !formData.email || formData.job_ids.length === 0) {
+  //     alert('Vui lòng điền đầy đủ thông tin bắt buộc (Họ tên, Email, Vị trí ứng tuyển)');
+  //     return;
+  //   }
+
+  //   if (selectedJob?.mandatory_requirements && !mandatoryRequirementsMet) {
+  //     setShowRequirementsWarning(true);
+  //     setCurrentTab('requirements');
+  //     return;
+  //   }
+
+  //   setIsSaving(true);
+
+  //   try {
+  //     let cvUrl: string | null = null;
+  //     let cvFileName: string | null = null;
+  //     let parsedCV: any = null;
+
+  //     if (selectedFile) {
+  //       const fileName = `${Date.now()}_${selectedFile.name}`;
+
+  //       const { error: uploadError } = await supabase.storage
+  //         .from('cv-files')
+  //         .upload(fileName, selectedFile);
+
+  //       if (uploadError) throw uploadError;
+
+  //       const { data: publicUrlData } = supabase
+  //         .storage
+  //         .from('cv-files')
+  //         .getPublicUrl(fileName);
+
+  //       cvUrl = publicUrlData.publicUrl;
+  //       cvFileName = selectedFile.name;
+  //       // parsedCV = parsedData;
+  //       parsedCV = parsedData ? deepSanitize(parsedData) : null;
+  //     }
+
+  //     const { data: profile, error: profileError } = await supabase
+  //       .from('cv_profiles')
+  //       .select('id')
+  //       .eq('auth_user_id', user?.id)
+  //       .single();
+
+  //     if (profileError || !profile) {
+  //       throw new Error('Không tìm thấy hồ sơ người dùng');
+  //     }
+
+  //     const profileId = profile.id;
+
+  //     const { data: candidate, error: candidateError } = await supabase
+  //       .from('cv_candidates')
+  //       .insert({
+  //         full_name: formData.full_name,
+  //         email: formData.email,
+  //         phone_number: formData.phone_number || null,
+  //         address: formData.address || null,
+  //         experience: formData.experience || null,
+  //         education: formData.education || null,
+  //         university: formData.university || null,
+  //         job_id: null,
+  //         status: 'new',
+  //         source_id: formData.source || null,
+  //         cv_url: cvUrl,
+  //         cv_file_name: cvFileName,
+  //         cv_parsed_data: parsedCV,
+  //         mandatory_requirements_met: mandatoryRequirementsMet,
+  //         mandatory_requirements_notes: mandatoryRequirementsNotes || null,
+  //         created_by: profileId
+  //       })
+  //       .select()
+  //       .single();
+
+  //     if (candidateError) throw candidateError;
+
+  //     const candidateJobs = formData.job_ids.map(jobId => ({
+  //       candidate_id: candidate.id,
+  //       job_id: jobId,
+  //     }));
+
+  //     const { error: candidateJobError } = await supabase
+  //       .from('cv_candidate_jobs')
+  //       .insert(candidateJobs);
+
+  //     if (candidateJobError) throw candidateJobError;
+
+  //     await saveCandidateSkills(candidate.id, formData.skills);
+
+  //     try {
+  //       const jobTitles = jobs
+  //         .filter(j => formData.job_ids.includes(j.id))
+  //         .map(j => j.title)
+  //         .join(', ');
+
+  //       await ActivityLogger.logCVSubmitted(
+  //         formData.full_name,
+  //         candidate.id,
+  //         jobTitles
+  //       );
+  //     } catch (logError) {
+  //       console.error('Failed to log activity:', logError);
+  //     }
+
+  //     const { data: fullData } = await supabase
+  //       .from('cv_candidates')
+  //       .select(`
+  //       *,
+  //       cv_candidate_jobs (
+  //         cv_jobs ( 
+  //           id, 
+  //           title, 
+  //           position:position_item_id (
+  //             id,
+  //             name
+  //           ),
+  //           level:level_item_id (
+  //             id,
+  //             name
+  //           )
+  //         )
+  //       ),
+  //       cv_candidate_skills (
+  //         cv_skills ( id, name, category )
+  //       ),
+  //       cv_sources ( id, code, channel ),
+  //       created_by_profile:cv_profiles!cv_candidates_created_by_fkey (
+  //         id,
+  //         full_name,
+  //         email,
+  //         role
+  //       ),
+  //       updated_by_profile:cv_profiles!cv_candidates_updated_by_fkey (
+  //         id,
+  //         full_name,
+  //         email,
+  //         role
+  //       )
+  //     `)
+  //       .eq('id', candidate.id)
+  //       .single();
+
+  //     if (fullData) {
+  //       setCandidates(prev => [fullData as Candidate, ...prev]);
+  //       setIsDialogOpen(false);
+  //       resetForm();
+  //       alert('✅ Thêm ứng viên thành công!');
+  //     }
+
+  //   } catch (err: any) {
+  //     console.error('Error creating candidate:', err);
+  //     alert('Lỗi: ' + (err.message || 'Không thể thêm ứng viên'));
+  //   } finally {
+  //     setIsSaving(false);
+  //   }
+  // };
+
   const handleSubmit = async () => {
     if (!formData.full_name || !formData.email || formData.job_ids.length === 0) {
       alert('Vui lòng điền đầy đủ thông tin bắt buộc (Họ tên, Email, Vị trí ứng tuyển)');
@@ -590,6 +771,49 @@ export function CandidatesPage() {
     setIsSaving(true);
 
     try {
+      // =====================================================
+      // 0. CHECK DUPLICATE CANDIDATE + DUPLICATE JOB
+      // =====================================================
+      const { data: existingCandidates, error: checkError } = await supabase
+        .from('cv_candidates')
+        .select(`
+        id,
+        cv_candidate_jobs (
+          job_id,
+          cv_jobs ( 
+            id, 
+            title, 
+            position:position_item_id ( id, name ),
+            level:level_item_id ( id, name )
+          )
+        )
+      `)
+        .or(
+          `email.eq.${formData.email},and(full_name.eq.${formData.full_name},phone_number.eq.${formData.phone_number})`
+        );
+
+      if (checkError) throw checkError;
+
+      if (existingCandidates && existingCandidates.length > 0) {
+        const appliedJobs = existingCandidates.flatMap(
+          c => c.cv_candidate_jobs || []
+        );
+
+        const duplicatedJobs = appliedJobs.filter(cj =>
+          formData.job_ids.includes(cj.job_id)
+        );
+
+        if (duplicatedJobs.length > 0) {
+          const duplicatedTitles = duplicatedJobs
+            .map((j: any) => j.cv_jobs?.position?.name || 'N/A')
+            .filter(Boolean)
+            .join(', ');
+
+          alert(`❌ Ứng viên này đã ứng tuyển vào vị trí: ${duplicatedTitles}`);
+          return;
+        }
+      }
+
       let cvUrl: string | null = null;
       let cvFileName: string | null = null;
       let parsedCV: any = null;
@@ -603,14 +827,12 @@ export function CandidatesPage() {
 
         if (uploadError) throw uploadError;
 
-        const { data: publicUrlData } = supabase
-          .storage
+        const { data: publicUrlData } = supabase.storage
           .from('cv-files')
           .getPublicUrl(fileName);
 
         cvUrl = publicUrlData.publicUrl;
         cvFileName = selectedFile.name;
-        // parsedCV = parsedData;
         parsedCV = parsedData ? deepSanitize(parsedData) : null;
       }
 
@@ -687,14 +909,8 @@ export function CandidatesPage() {
           cv_jobs ( 
             id, 
             title, 
-            position:position_item_id (
-              id,
-              name
-            ),
-            level:level_item_id (
-              id,
-              name
-            )
+            position:position_item_id ( id, name ),
+            level:level_item_id ( id, name )
           )
         ),
         cv_candidate_skills (
@@ -731,186 +947,6 @@ export function CandidatesPage() {
       setIsSaving(false);
     }
   };
-
-  //Bản mới đơi
-  // const handleSubmit = async () => {
-  //   if (!formData.full_name || !formData.email || formData.job_ids.length === 0) {
-  //     alert('Vui lòng điền đầy đủ thông tin bắt buộc (Họ tên, Email, Vị trí ứng tuyển)');
-  //     return;
-  //   }
-
-  //   if (selectedJob?.mandatory_requirements && !mandatoryRequirementsMet) {
-  //     setShowRequirementsWarning(true);
-  //     setCurrentTab('requirements');
-  //     return;
-  //   }
-
-  //   setIsSaving(true);
-
-  //   try {
-  //     const { data: existingCandidates, error: checkError } = await supabase
-  //       .from('cv_candidates')
-  //       .select(`
-  //       id,
-  //       cv_candidate_jobs (
-  //         job_id,
-  //         cv_jobs ( id, title )
-  //       )
-  //     `)
-  //       .or(
-  //         `email.eq.${formData.email},and(full_name.eq.${formData.full_name},phone_number.eq.${formData.phone_number})`
-  //       );
-
-  //     if (checkError) throw checkError;
-
-  //     if (existingCandidates && existingCandidates.length > 0) {
-  //       const appliedJobs = existingCandidates.flatMap(c =>
-  //         c.cv_candidate_jobs || []
-  //       );
-
-  //       const duplicatedJobs = appliedJobs.filter(cj =>
-  //         formData.job_ids.includes(cj.job_id)
-  //       );
-
-  //       if (duplicatedJobs.length > 0) {
-  //         const duplicatedTitles = duplicatedJobs
-  //           .map(j => j.cv_jobs?.title)
-  //           .filter(Boolean)
-  //           .join(', ');
-
-  //         alert(`❌ Ứng viên này đã ứng tuyển vào vị trí: ${duplicatedTitles}`);
-  //         return;
-  //       }
-  //     }
-
-  //     let cvUrl: string | null = null;
-  //     let cvFileName: string | null = null;
-  //     let parsedCV: any = null;
-
-  //     if (selectedFile) {
-  //       const fileName = `${Date.now()}_${selectedFile.name}`;
-
-  //       const { error: uploadError } = await supabase.storage
-  //         .from('cv-files')
-  //         .upload(fileName, selectedFile);
-
-  //       if (uploadError) throw uploadError;
-
-  //       const { data: publicUrlData } = supabase.storage
-  //         .from('cv-files')
-  //         .getPublicUrl(fileName);
-
-  //       cvUrl = publicUrlData.publicUrl;
-  //       cvFileName = selectedFile.name;
-  //       parsedCV = parsedData ? deepSanitize(parsedData) : null;
-  //     }
-
-  //     const { data: profile, error: profileError } = await supabase
-  //       .from('cv_profiles')
-  //       .select('id')
-  //       .eq('auth_user_id', user?.id)
-  //       .single();
-
-  //     if (profileError || !profile) {
-  //       throw new Error('Không tìm thấy hồ sơ người dùng');
-  //     }
-
-  //     const profileId = profile.id;
-
-  //     const { data: candidate, error: candidateError } = await supabase
-  //       .from('cv_candidates')
-  //       .insert({
-  //         full_name: formData.full_name,
-  //         email: formData.email,
-  //         phone_number: formData.phone_number || null,
-  //         address: formData.address || null,
-  //         experience: formData.experience || null,
-  //         education: formData.education || null,
-  //         university: formData.university || null,
-  //         job_id: null,
-  //         status: 'new',
-  //         source_id: formData.source || null,
-  //         cv_url: cvUrl,
-  //         cv_file_name: cvFileName,
-  //         cv_parsed_data: parsedCV,
-  //         mandatory_requirements_met: mandatoryRequirementsMet,
-  //         mandatory_requirements_notes: mandatoryRequirementsNotes || null,
-  //         created_by: profileId,
-  //       })
-  //       .select()
-  //       .single();
-
-  //     if (candidateError) throw candidateError;
-
-  //     const candidateJobs = formData.job_ids.map(jobId => ({
-  //       candidate_id: candidate.id,
-  //       job_id: jobId,
-  //     }));
-
-  //     const { error: candidateJobError } = await supabase
-  //       .from('cv_candidate_jobs')
-  //       .insert(candidateJobs);
-
-  //     if (candidateJobError) throw candidateJobError;
-
-  //     await saveCandidateSkills(candidate.id, formData.skills);
-
-  //     try {
-  //       const jobTitles = jobs
-  //         .filter(j => formData.job_ids.includes(j.id))
-  //         .map(j => j.title)
-  //         .join(', ');
-
-  //       await ActivityLogger.logCVSubmitted(
-  //         formData.full_name,
-  //         candidate.id,
-  //         jobTitles
-  //       );
-  //     } catch (logError) {
-  //       console.error('Failed to log activity:', logError);
-  //     }
-
-  //     const { data: fullData } = await supabase
-  //       .from('cv_candidates')
-  //       .select(`
-  //       *,
-  //       cv_candidate_jobs (
-  //         cv_jobs ( id, title, level )
-  //       ),
-  //       cv_candidate_skills (
-  //         cv_skills ( id, name, category )
-  //       ),
-  //       cv_sources ( id, code, channel ),
-  //       created_by_profile:cv_profiles!cv_candidates_created_by_fkey (
-  //         id,
-  //         full_name,
-  //         email,
-  //         role
-  //       ),
-  //       updated_by_profile:cv_profiles!cv_candidates_updated_by_fkey (
-  //         id,
-  //         full_name,
-  //         email,
-  //         role
-  //       )
-  //     `)
-  //       .eq('id', candidate.id)
-  //       .single();
-
-  //     if (fullData) {
-  //       setCandidates(prev => [fullData as Candidate, ...prev]);
-  //       setIsDialogOpen(false);
-  //       resetForm();
-  //       alert('✅ Thêm ứng viên thành công!');
-  //     }
-
-  //   } catch (err: any) {
-  //     console.error('Error creating candidate:', err);
-  //     alert('Lỗi: ' + (err.message || 'Không thể thêm ứng viên'));
-  //   } finally {
-  //     setIsSaving(false);
-  //   }
-  // };
 
   const handleUpdateCandidate = async () => {
     if (!editCandidate) return;
@@ -1409,7 +1445,7 @@ export function CandidatesPage() {
                                 }}
                               />
                               <span className="text-sm">
-                                {job.title} - {job.level}
+                                {job?.position?.name} - {job?.level?.name}
                               </span>
                             </div>
                           );
@@ -2178,11 +2214,13 @@ export function CandidatesPage() {
                 </SelectTrigger>
                 <SelectContent className="z-60 bg-white shadow-lg border border-gray-200">
                   <SelectItem value="all">Tất cả cấp độ</SelectItem>
-                  {levelsByPosition.map(level => (
-                    <SelectItem key={level} value={level}>
-                      {level}
-                    </SelectItem>
-                  ))}
+                  {levelsByPosition
+                    .filter((level): level is string => typeof level === 'string' && level !== undefined)
+                    .map(level => (
+                      <SelectItem key={level} value={level}>
+                        {level}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
 

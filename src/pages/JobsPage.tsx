@@ -297,30 +297,30 @@ export function JobsPage() {
     const { data: jobsData, error: jobsError } = await supabase
       .from('cv_jobs')
       .select(`
-      *,
-      cv_candidates(count),
+        *,
+        cv_candidates(count),
 
-      position:position_item_id (
-        id,
-        name
-      ),
-      department:department_item_id (
-        id,
-        name
-      ),
-      job_type:job_type_item_id (
-        id,
-        name
-      ),
-      level:level_item_id (
-        id,
-        name
-      ),
-      work_location:work_location_item_id (
-        id,
-        name
-      )
-    `)
+        position:position_item_id (
+          id,
+          name
+        ),
+        department:department_item_id (
+          id,
+          name
+        ),
+        job_type:job_type_item_id (
+          id,
+          name
+        ),
+        level:level_item_id (
+          id,
+          name
+        ),
+        work_location:work_location_item_id (
+          id,
+          name
+        )
+      `)
       .order('created_at', { ascending: false });
 
     if (jobsError) {
